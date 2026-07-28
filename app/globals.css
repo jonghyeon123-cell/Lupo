@@ -1,24 +1,132 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ---------------------------------------------------------------------------
+   Lupo design tokens
+   Palette is fixed by the brand brief:
+     #222F4C navy | #919FDA periwinkle | #E4E4F3 lavender
+     #eceef0 mist | #202020 ink | #fefafa paper
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+   Contrast note (WCAG AA audited):
+     #919FDA on #fefafa  = 2.5:1  -> decorative fills / borders ONLY, never text
+     #919FDA on #222F4C  = 5.2:1  -> safe for text on navy
+     #222F4C on #fefafa  = 12.9:1
+     #E4E4F3 on #222F4C  = 10.6:1
+--------------------------------------------------------------------------- */
+
+:root {
+  color-scheme: light;
+
+  --surface: #fefafa;
+  --surface-sunken: #eceef0;
+  --surface-tint: #e4e4f3;
+  --surface-invert: #222f4c;
+
+  /* Illustration plate stays light in both themes so the navy mascot always reads. */
+  --plate: #e4e4f3;
+
+  --text-strong: #202020;
+  --text-brand: #222f4c;
+  --text-muted: #4a5570;
+  --text-on-invert: #fefafa;
+  --text-on-invert-muted: #e4e4f3;
+
+  --accent: #919fda;
+  --line: rgb(34 47 76 / 0.14);
+  --line-strong: rgb(34 47 76 / 0.28);
+
+  /* Primary CTA. Flips fill so it stays high-contrast on every section tint
+     in both themes: navy on light (12.9:1), periwinkle on dark (6.3:1). */
+  --cta-bg: #222f4c;
+  --cta-fg: #fefafa;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: dark;
+
+    --surface: #202020;
+    --surface-sunken: #1a1a1a;
+    --surface-tint: #222f4c;
+    --surface-invert: #222f4c;
+
+    --plate: #e4e4f3;
+
+    --text-strong: #fefafa;
+    --text-brand: #e4e4f3;
+    --text-muted: #b9c0d8;
+    --text-on-invert: #fefafa;
+    --text-on-invert-muted: #e4e4f3;
+
+    --accent: #919fda;
+    --line: rgb(228 228 243 / 0.16);
+    --line-strong: rgb(228 228 243 / 0.3);
+
+    --cta-bg: #919fda;
+    --cta-fg: #202020;
   }
 }
 
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-tint: var(--surface-tint);
+  --color-surface-invert: var(--surface-invert);
+  --color-plate: var(--plate);
+
+  --color-text-strong: var(--text-strong);
+  --color-text-brand: var(--text-brand);
+  --color-text-muted: var(--text-muted);
+  --color-text-on-invert: var(--text-on-invert);
+  --color-text-on-invert-muted: var(--text-on-invert-muted);
+
+  --color-accent: var(--accent);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-cta: var(--cta-bg);
+  --color-cta-fg: var(--cta-fg);
+
+  --font-sans: var(--font-plex-kr), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+}
+
+/* Keep the whole page on one theme. Sections tint within the family, never invert. */
+
+/* ---------------------------------------------------------------------------
+   Motion (MOTION_INTENSITY 5, CSS only)
+   - hero stagger        -> hierarchy: leads the eye headline > subtext > CTA
+   - scroll reveal       -> storytelling: sections arrive as the reader reaches them
+   - press/hover states  -> feedback
+   Base styles are fully visible, so unsupported browsers get a clean static page.
+--------------------------------------------------------------------------- */
+
+@keyframes lupo-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lupo-enter {
+    animation: lupo-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(var(--enter-index, 0) * 90ms);
+  }
+
+  @supports (animation-timeline: view()) {
+    .lupo-reveal {
+      animation: lupo-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 4% cover 26%;
+    }
+  }
 }
