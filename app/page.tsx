@@ -1,4 +1,3 @@
-import { ClosingCta } from "./components/closing-cta";
 import { ConceptFlow } from "./components/concept-flow";
 import { FeatureBento } from "./components/feature-bento";
 import { Hero } from "./components/hero";
@@ -17,7 +16,6 @@ export default function Home() {
         <ConceptFlow />
         <RecordSplit />
         <Mascot />
-        <ClosingCta />
       </main>
       <SiteFooter />
     </>

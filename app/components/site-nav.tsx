@@ -40,7 +40,7 @@ export function SiteNav() {
         </ul>
 
         <Cta href="/signup" className="ml-auto px-5 py-2.5 text-sm md:ml-0">
-          무료로 시작하기
+          시작하기
         </Cta>
       </nav>
     </header>

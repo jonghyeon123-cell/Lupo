@@ -17,7 +17,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Lupo - coding step-by-step",
+  title: "Lupo",
   description:
     "학습한 개념만으로 풀 수 있는 새 문제를 단계적으로 제공합니다. 문제 생성, 문제 분석, 학습 기록을 한곳에서.",
   icons: { icon: "/favicon.svg" },

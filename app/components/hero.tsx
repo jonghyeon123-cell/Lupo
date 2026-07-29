@@ -35,7 +35,6 @@ export function Hero() {
             className="lupo-enter mt-9 flex flex-wrap items-center gap-3"
             style={{ "--enter-index": 2 } as React.CSSProperties}
           >
-            <Cta href="/signup">무료로 시작하기</Cta>
             <Cta href="#how" tone="outline">
               학습 방식 보기
             </Cta>
