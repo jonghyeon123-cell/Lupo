@@ -6,6 +6,10 @@
      #222F4C navy | #919FDA periwinkle | #E4E4F3 lavender
      #eceef0 mist | #202020 ink | #fefafa paper
 
+   Background rule: every page and section sits on one surface (#fefafa light,
+   #202020 dark). Sections are separated by hairlines, not by tinted fills.
+   #E4E4F3 survives only as a hover state; #eceef0 is unused.
+
    Contrast note (WCAG AA audited):
      #919FDA on #fefafa  = 2.5:1  -> decorative fills / borders ONLY, never text
      #919FDA on #222F4C  = 5.2:1  -> safe for text on navy
@@ -17,12 +21,13 @@
   color-scheme: light;
 
   --surface: #fefafa;
-  --surface-sunken: #eceef0;
+  /* Hover feedback only. Never a section or card fill. */
   --surface-tint: #e4e4f3;
   --surface-invert: #222f4c;
 
-  /* Illustration plate stays light in both themes so the navy mascot always reads. */
-  --plate: #e4e4f3;
+  /* Illustration plate stays light in both themes so the navy mascot always
+     reads. Matches the light surface so plates disappear into the page. */
+  --plate: #fefafa;
 
   --text-strong: #202020;
   --text-brand: #222f4c;
@@ -45,11 +50,10 @@
     color-scheme: dark;
 
     --surface: #202020;
-    --surface-sunken: #1a1a1a;
     --surface-tint: #222f4c;
     --surface-invert: #222f4c;
 
-    --plate: #e4e4f3;
+    --plate: #fefafa;
 
     --text-strong: #fefafa;
     --text-brand: #e4e4f3;
@@ -68,7 +72,6 @@
 
 @theme inline {
   --color-surface: var(--surface);
-  --color-surface-sunken: var(--surface-sunken);
   --color-surface-tint: var(--surface-tint);
   --color-surface-invert: var(--surface-invert);
   --color-plate: var(--plate);
@@ -116,7 +119,23 @@ body {
   }
 }
 
+/* 생성 대기 중 마스코트. 작업이 진행 중이라는 피드백 하나만 담당한다. */
+@keyframes lupo-breathe {
+  from {
+    opacity: 0.55;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .lupo-pulse {
+    animation: lupo-breathe 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
+  }
+
   .lupo-enter {
     animation: lupo-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
     animation-delay: calc(var(--enter-index, 0) * 90ms);

@@ -25,7 +25,7 @@ const stages = [
 
 export function ConceptFlow() {
   return (
-    <section id="how" className="bg-surface-sunken">
+    <section id="how" className="border-t border-line bg-surface">
       <div className="mx-auto max-w-[1400px] px-5 py-20 md:py-28 lg:px-10">
         <div className="lupo-reveal max-w-[42ch]">
           <ArrowsClockwise

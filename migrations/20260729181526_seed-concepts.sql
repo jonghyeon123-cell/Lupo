@@ -1,0 +1,52 @@
+-- 개념 카탈로그 씨앗 데이터.
+-- 문제 생성 페이지의 체크란이 이 목록을 읽는다. 비어 있으면 기능이 성립하지 않는다.
+-- (language_code, slug) 가 유니크라 재실행해도 중복되지 않는다.
+
+INSERT INTO public.concepts (language_code, slug, name_ko, name_en, category, difficulty, sort_order) VALUES
+  ('python', 'variables',      '변수와 자료형',   'Variables and types',   '기초',     1, 1),
+  ('python', 'operators',      '연산자',         'Operators',             '기초',     1, 2),
+  ('python', 'conditionals',   '조건문',         'Conditionals',          '제어',     1, 3),
+  ('python', 'while-loop',     'while 반복문',   'While loops',           '제어',     2, 4),
+  ('python', 'for-loop',       'for 반복문',     'For loops',             '제어',     2, 5),
+  ('python', 'functions',      '함수',           'Functions',             '구조',     2, 6),
+  ('python', 'lists',          '리스트',         'Lists',                 '자료구조', 2, 7),
+  ('python', 'strings',        '문자열 다루기',   'String handling',       '자료구조', 2, 8),
+  ('python', 'dicts',          '딕셔너리',       'Dictionaries',          '자료구조', 3, 9),
+  ('python', 'tuples-sets',    '튜플과 집합',     'Tuples and sets',       '자료구조', 3, 10),
+  ('python', 'comprehension',  '컴프리헨션',      'Comprehensions',        '표현',     3, 11),
+  ('python', 'sorting-lambda', '정렬과 람다',     'Sorting and lambda',    '표현',     3, 12),
+  ('python', 'exceptions',     '예외 처리',       'Exception handling',    '구조',     3, 13),
+  ('python', 'file-io',        '파일 입출력',     'File IO',               '입출력',   3, 14),
+  ('python', 'recursion',      '재귀',           'Recursion',             '알고리즘', 4, 15),
+  ('python', 'classes',        '클래스',         'Classes',               '구조',     4, 16),
+
+  ('c', 'variables',      '변수와 자료형',    'Variables and types',     '기초',     1, 1),
+  ('c', 'operators',      '연산자',          'Operators',               '기초',     1, 2),
+  ('c', 'printf-scanf',   '표준 입출력',      'Standard IO',             '입출력',   1, 3),
+  ('c', 'conditionals',   '조건문',          'Conditionals',            '제어',     1, 4),
+  ('c', 'loops',          '반복문',          'Loops',                   '제어',     2, 5),
+  ('c', 'functions',      '함수',            'Functions',               '구조',     2, 6),
+  ('c', 'arrays',         '배열',            'Arrays',                  '자료구조', 2, 7),
+  ('c', 'strings',        '문자열',          'Strings',                 '자료구조', 3, 8),
+  ('c', 'pointers',       '포인터',          'Pointers',                '메모리',   3, 9),
+  ('c', 'multi-arrays',   '다차원 배열',      'Multidimensional arrays', '자료구조', 3, 10),
+  ('c', 'structs',        '구조체',          'Structs',                 '자료구조', 3, 11),
+  ('c', 'dynamic-memory', '동적 메모리 할당',  'Dynamic memory',          '메모리',   4, 12),
+  ('c', 'file-io',        '파일 입출력',      'File IO',                 '입출력',   4, 13),
+  ('c', 'recursion',      '재귀',            'Recursion',               '알고리즘', 4, 14),
+
+  ('verilog', 'module-port',    '모듈과 포트',        'Modules and ports',       '기초',     1, 1),
+  ('verilog', 'net-reg',        'wire 와 reg',       'Nets and registers',      '기초',     1, 2),
+  ('verilog', 'operators',      '연산자',            'Operators',               '기초',     2, 3),
+  ('verilog', 'assign',         '연속 대입문',        'Continuous assignment',   '조합논리', 2, 4),
+  ('verilog', 'always-comb',    '조합 always 블록',   'Combinational always',    '조합논리', 2, 5),
+  ('verilog', 'if-case',        'if 와 case',        'If and case',             '조합논리', 2, 6),
+  ('verilog', 'always-ff',      '순차 always 블록',   'Sequential always',       '순차논리', 3, 7),
+  ('verilog', 'blocking',       '블로킹과 논블로킹',   'Blocking vs nonblocking', '순차논리', 3, 8),
+  ('verilog', 'parameters',     '파라미터',          'Parameters',              '구조',     3, 9),
+  ('verilog', 'instantiation',  '모듈 인스턴스화',    'Instantiation',           '구조',     3, 10),
+  ('verilog', 'counter',        '카운터',            'Counters',                '순차논리', 3, 11),
+  ('verilog', 'shift-register', '시프트 레지스터',    'Shift registers',         '순차논리', 4, 12),
+  ('verilog', 'fsm',            '유한 상태 기계',     'Finite state machines',   '순차논리', 4, 13),
+  ('verilog', 'testbench',      '테스트벤치',        'Testbenches',             '검증',     4, 14)
+ON CONFLICT (language_code, slug) DO NOTHING;

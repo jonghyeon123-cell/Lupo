@@ -25,7 +25,7 @@ const records = [
 
 export function RecordSplit() {
   return (
-    <section id="record" className="bg-surface">
+    <section id="record" className="border-t border-line bg-surface">
       <div className="mx-auto grid max-w-[1400px] items-center gap-12 px-5 py-20 md:py-28 lg:grid-cols-12 lg:gap-8 lg:px-10">
         <div className="lupo-reveal lg:col-span-5">
           <Plate

@@ -1,0 +1,39 @@
+# 모의 테스트(제출 전 실제 코드 실행)용 Piston 실행 엔진.
+# 공개 API(emkc.org)는 2026년 2월부로 막혀 반드시 로컬에서 띄워야 한다.
+#
+#   docker compose up -d piston      띄우기
+#   docker compose down              내리기
+#   npm run piston:setup             런타임(python/c/iverilog) 설치
+#
+# 런타임은 아래 named volume 에 남으므로 setup 은 한 번만 하면 된다.
+name: lupo
+
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston
+    container_name: piston_api
+    restart: unless-stopped
+    # 격리 실행을 위해 자체적으로 cgroup/namespace 를 다루므로 필요하다.
+    privileged: true
+    ports:
+      - "2000:2000"
+    environment:
+      # 벽시계 제한. 인터랙티브 실행이라 사용자가 입력을 타이핑하는 시간도
+      # 여기에 그대로 쌓인다. 5초로 두면 입력하다가 SIGKILL 로 죽는다.
+      PISTON_RUN_TIMEOUT: 300000
+      # 무한 루프는 위 벽시계 대신 CPU 시간으로 끊는다. stdin 을 기다리는
+      # 동안에는 CPU 를 안 쓰므로 타이핑을 기다려도 이 값은 늘지 않는다.
+      PISTON_RUN_CPU_TIME: 10000
+      # 출력 상한. 기본 1024 바이트는 조금만 찍어도 잘려서 올려 둔다.
+      PISTON_OUTPUT_MAX_SIZE: 65536
+    volumes:
+      # 공식 문서는 ./data/piston/packages 바인드 마운트를 쓰지만,
+      # 이 프로젝트는 Windows 경로(/mnt/c, 9p)에 있어 권한/심볼릭 링크가 깨진다.
+      # named volume 으로 리눅스 파일시스템에 둔다.
+      - piston-packages:/piston/packages
+    tmpfs:
+      - /piston/jobs:exec,uid=1000,gid=1000,mode=711
+      - /tmp:exec
+
+volumes:
+  piston-packages:

@@ -9,16 +9,17 @@ export function FeatureBento() {
   return (
     <section id="features" className="border-t border-line bg-surface">
       <div className="mx-auto max-w-[1400px] px-5 py-20 md:py-28 lg:px-10">
-        <div className="lupo-reveal max-w-[34ch]">
+        <div className="lupo-reveal max-w-[70ch]">
           <Eyebrow>핵심 기능</Eyebrow>
           <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-tight text-text-brand md:text-[2.75rem]">
             문제 생성, 분석, 기록을 한곳에서.
           </h2>
         </div>
 
-        {/* 3 items -> exactly 3 cells. Sizes and fills differ so the grid has rhythm. */}
+        {/* 3 items -> exactly 3 cells. One surface everywhere, so rhythm comes
+            from cell size and the single inverted cell, not from tinted fills. */}
         <div className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-3 md:grid-rows-2">
-          <article className="lupo-reveal flex flex-col justify-between gap-8 rounded-2xl border border-line bg-surface-sunken p-7 md:col-span-2 md:row-span-2 md:p-9">
+          <article className="lupo-reveal flex flex-col justify-between gap-8 rounded-2xl border border-line bg-surface p-7 md:col-span-2 md:row-span-2 md:p-9">
             <div>
               <Sparkle size={26} weight="regular" className="text-text-brand" />
               <h3 className="mt-5 text-xl font-semibold text-text-brand md:text-2xl">
@@ -32,7 +33,7 @@ export function FeatureBento() {
 
             <Plate
               src="/analyzing.png"
-              alt="노트북 앞에서 문제를 살펴보는 Lupo 마스코트"
+              alt="노트북 앞에서 문제를 생성하는 Lupo 마스코트"
               width={1024}
               height={1024}
               sizes="(min-width: 768px) 24rem, min(22rem, 85vw)"
@@ -40,7 +41,7 @@ export function FeatureBento() {
             />
           </article>
 
-          <article className="lupo-reveal rounded-2xl border border-line bg-surface-tint p-7">
+          <article className="lupo-reveal rounded-2xl border border-line bg-surface p-7">
             <TreeStructure
               size={26}
               weight="regular"

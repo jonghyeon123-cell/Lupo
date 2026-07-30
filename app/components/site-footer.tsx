@@ -46,9 +46,9 @@ export function SiteFooter() {
               Lupo
             </span>
           </div>
-          <p className="mt-4 max-w-[34ch] text-sm leading-relaxed text-text-muted">
-            학습한 개념만으로 풀 수 있는 문제를 만들어 주는 AI 코딩 학습
-            플랫폼입니다.
+          <p className="mt-4 max-w-[36ch] text-sm leading-relaxed text-text-muted">
+            학습한 개념을 기반으로 문제를 생성하고, 코드 분석 및 학습 기록까지
+            제공하는 AI 코딩 학습 플랫폼입니다.
           </p>
         </div>
 
