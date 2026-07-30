@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft } from "@phosphor-icons/react/dist/ssr";
 
+import { RecentProblems } from "@/app/components/recent-problems";
 import { createInsforgeServerClient, getCurrentUser } from "@/app/lib/insforge/server";
 import type { Concept } from "@/app/lib/insforge/types";
 import { GenerateForm } from "./generate-form";
@@ -48,7 +50,24 @@ export default async function GeneratePage() {
         문제 생성
       </h1>
 
-      <GenerateForm concepts={concepts} learnedIds={learnedIds} />
+      {/* 목록은 서버에서 읽는다. 클라이언트 컴포넌트인 GenerateForm 이 서버
+          컴포넌트를 직접 들여올 수는 없으니 자리만 넘긴다. Suspense 로 감싸
+          목록 조회가 끝나기 전에 설정 칸부터 보이게 한다. */}
+      <GenerateForm
+        concepts={concepts}
+        learnedIds={learnedIds}
+        recent={
+          <Suspense
+            fallback={
+              <p className="text-sm text-text-muted">
+                최근에 만든 문제를 불러오는 중입니다.
+              </p>
+            }
+          >
+            <RecentProblems limit={5} />
+          </Suspense>
+        }
+      />
     </main>
   );
 }

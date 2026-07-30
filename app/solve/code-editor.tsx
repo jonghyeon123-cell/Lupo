@@ -52,10 +52,15 @@ export function CodeEditor({
   value,
   onChange,
   language,
+  onRun,
 }: {
   value: string;
   onChange: (value: string) => void;
   language: LanguageCode;
+  // Ctrl+Enter(맥은 Cmd+Enter)로 부를 동작. 모의 테스트 실행이 들어온다.
+  // 아래 useMemo 가 이 함수를 붙잡으므로 부르는 쪽에서 useCallback 등으로
+  // 고정해 넘겨야 한다. 매 렌더 새로 만들어 넘기면 키맵이 매번 다시 붙는다.
+  onRun?: () => void;
 }) {
   const extensions = useMemo(
     () => [
@@ -73,6 +78,19 @@ export function CodeEditor({
             return true;
           },
         },
+        // Mod 는 윈도우/리눅스의 Ctrl, 맥의 Cmd 다. 한 번 적으면 양쪽이 된다.
+        // 아래 defaultKeymap 에 같은 키가 insertBlankLine(빈 줄 만들기)으로
+        // 이미 잡혀 있어서 반드시 그보다 앞에 둬야 한다. true 를 돌려주면 뒤
+        // 바인딩은 시도되지 않아 빈 줄이 같이 생기는 일이 없다.
+        // 받을 사람이 없으면 false 를 돌려 원래 동작을 그대로 남긴다.
+        {
+          key: "Mod-Enter",
+          run: () => {
+            if (!onRun) return false;
+            onRun();
+            return true;
+          },
+        },
         indentWithTab,
         ...defaultKeymap,
       ]),
@@ -81,7 +99,7 @@ export function CodeEditor({
       theme,
       EditorView.lineWrapping,
     ],
-    [language],
+    [language, onRun],
   );
 
   return (
@@ -99,8 +117,11 @@ export function CodeEditor({
         // 기본값에 밀려 다시 포커스 이동으로 돌아간다.
         defaultKeymap: false,
       }}
-      minHeight="24rem"
-      className="mt-3 overflow-hidden rounded-2xl"
+      // 높이는 부모가 정한다. 여기에 최소 높이를 박아 두면 구분선을 끌어 그보다
+      // 작게 만들 수 없고, 사용자에게는 드래그가 고장 난 것처럼 보인다.
+      // uiw 는 이 값을 .cm-editor 에 걸고 .cm-scroller 를 100% 로 맞춘다.
+      height="100%"
+      className="h-full overflow-hidden rounded-2xl"
     />
   );
 }

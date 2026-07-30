@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CaretDown } from "@phosphor-icons/react/dist/ssr";
+import { CaretDown, Stack } from "@phosphor-icons/react/dist/ssr";
 import { SiC, SiPython } from "@icons-pack/react-simple-icons";
 
 import type { LanguageCode } from "@/app/lib/insforge/types";
+import type { LanguageFilter } from "@/app/lib/languages";
 
 // public.languages 의 code 와 같은 값을 쓴다.
 // Verilog 는 아이콘 라이브러리에 없어서 public/verilog.svg 를 직접 쓴다.
 const languages: {
-  code: LanguageCode;
+  code: LanguageFilter;
   label: string;
   icon: React.ReactNode;
 }[] = [
@@ -36,26 +37,49 @@ const languages: {
   },
 ];
 
+// 목록을 거를 때만 쓰는 항목. 언어를 고르는 자리에는 나오지 않는다.
+const allOption = {
+  code: "all" as const,
+  label: "전체",
+  icon: <Stack size={17} weight="regular" className="text-text-muted" />,
+};
+
+// "언어 고르기"와 "언어로 거르기"는 다룰 수 있는 값이 다르다. allowAll 을 켠
+// 쪽만 "전체"를 받도록 타입을 갈라 둔다.
+type Props =
+  | {
+      allowAll: true;
+      value?: LanguageFilter;
+      onChange?: (code: LanguageFilter) => void;
+      defaultValue?: LanguageFilter;
+    }
+  | {
+      allowAll?: false;
+      value?: LanguageCode;
+      onChange?: (code: LanguageCode) => void;
+      defaultValue?: LanguageCode;
+    };
+
 // value/onChange 를 주면 제어 컴포넌트, 안 주면 자기 상태로 동작한다.
 export function LanguageSelect({
   value: controlledValue,
   onChange,
   defaultValue = "python",
-}: {
-  value?: LanguageCode;
-  onChange?: (code: LanguageCode) => void;
-  defaultValue?: LanguageCode;
-}) {
-  const [innerValue, setInnerValue] = useState<LanguageCode>(defaultValue);
+  allowAll = false,
+}: Props) {
+  const [innerValue, setInnerValue] = useState<LanguageFilter>(defaultValue);
   const value = controlledValue ?? innerValue;
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+
+  const options = allowAll ? [allOption, ...languages] : languages;
+  const purpose = allowAll ? "언어 필터" : "학습 언어";
 
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<(HTMLLIElement | null)[]>([]);
 
-  const selected = languages.find((item) => item.code === value) ?? languages[0];
+  const selected = options.find((item) => item.code === value) ?? options[0];
 
   // 바깥을 누르면 닫는다.
   useEffect(() => {
@@ -75,7 +99,7 @@ export function LanguageSelect({
   }, [open, activeIndex]);
 
   function openList() {
-    setActiveIndex(languages.findIndex((item) => item.code === value));
+    setActiveIndex(options.findIndex((item) => item.code === value));
     setOpen(true);
   }
 
@@ -84,9 +108,11 @@ export function LanguageSelect({
     if (focusButton) buttonRef.current?.focus();
   }
 
-  function choose(code: LanguageCode) {
+  function choose(code: LanguageFilter) {
     setInnerValue(code);
-    onChange?.(code);
+    // allowAll 이 꺼져 있으면 목록에 "전체"가 없어 code 는 언어 코드뿐이다.
+    // 두 갈래 타입을 여기 한 곳에서만 합친다.
+    (onChange as ((code: LanguageFilter) => void) | undefined)?.(code);
     close();
   }
 
@@ -100,13 +126,13 @@ export function LanguageSelect({
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActiveIndex((index) => (index + step + languages.length) % languages.length);
+      setActiveIndex((index) => (index + step + options.length) % options.length);
       return;
     }
 
     if (event.key === "Home" || event.key === "End") {
       event.preventDefault();
-      setActiveIndex(event.key === "Home" ? 0 : languages.length - 1);
+      setActiveIndex(event.key === "Home" ? 0 : options.length - 1);
     }
   }
 
@@ -119,7 +145,7 @@ export function LanguageSelect({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`학습 언어: ${selected.label}`}
+        aria-label={`${purpose}: ${selected.label}`}
         onClick={() => (open ? close({ focusButton: false }) : openList())}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" && !open) {
@@ -141,11 +167,11 @@ export function LanguageSelect({
       {open ? (
         <ul
           role="listbox"
-          aria-label="학습 언어 선택"
+          aria-label={`${purpose} 선택`}
           onKeyDown={handleListKeyDown}
           className="absolute right-0 z-50 mt-2 w-[11rem] overflow-hidden rounded-2xl border border-line bg-surface py-1 shadow-lg shadow-[rgb(34_47_76/0.08)]"
         >
-          {languages.map((item, index) => (
+          {options.map((item, index) => (
             <li
               key={item.code}
               ref={(node) => {

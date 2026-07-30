@@ -41,8 +41,6 @@ export function ConceptFlow() {
           </p>
         </div>
 
-        {/* Flow, not cards: one continuous hairline runs across all three stages.
-            Columns are unequal so the row does not read as three identical tiles. */}
         <ol className="mt-14 grid grid-cols-1 gap-y-10 md:grid-cols-[1.05fr_1fr_1.15fr] md:gap-y-0">
           {stages.map((stage) => (
             <li
