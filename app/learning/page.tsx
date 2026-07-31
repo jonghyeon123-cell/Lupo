@@ -87,8 +87,8 @@ export default async function LearningPage({
 
   return (
     // 넓은 화면에서는 화면 높이에 맞춰 고정한다. 스크롤은 각 칸 안에서만 일어난다.
-    // 좁은 화면에서는 lg: 규칙이 꺼져 사이드바가 위로 쌓인다. 서랍으로 바꾸는
-    // 것은 6단계에서 한다.
+    // 좁은 화면에서는 lg: 규칙이 꺼져 페이지 전체가 스크롤되고, 사이드바는 아래의
+    // details 로 접힌다.
     <main className="mx-auto flex w-full max-w-[80rem] flex-col px-5 py-8 lg:h-[100dvh] lg:max-w-none lg:overflow-hidden lg:px-10 lg:py-6">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-4">
         <Link
@@ -112,7 +112,35 @@ export default async function LearningPage({
         </div>
       ) : (
         <div className="mt-6 grid gap-8 lg:min-h-0 lg:flex-1 lg:grid-cols-[15rem_1fr] lg:gap-10">
-          <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          {/* 좁은 화면에서는 접어 둔다. 개념이 스무 개가 넘어 펴 두면 대화가
+              화면 두 번 아래로 밀린다.
+              접고 펴는 상태는 브라우저가 들고 있어 React 상태가 없다. summary 의
+              aria-expanded 도 브라우저가 준다 — 손으로 달면 오히려 어긋난다.
+              lg: 에서는 display:none 이라 격자에서 빠지므로, 넓은 화면 배치는
+              아래 칸과 대화 칸 둘만 남아 그대로다.
+              ponytail: 서랍(고정 위치 + 덮개 + 포커스 가두기 + Escape)을 만들지
+              않았다. details 는 그 넷을 브라우저가 한다. 대화 중에도 목록을 계속
+              띄워 둬야 한다는 요구가 생기면 그때 서랍으로 올린다. */}
+          {total > 0 ? (
+            <details className="lg:hidden">
+              <summary className="cursor-pointer rounded-2xl px-4 py-3 text-sm font-semibold text-text-brand transition-colors duration-200 hover:bg-surface-tint">
+                개념 목록 · {done} / {total}
+              </summary>
+              <div className="px-1 pt-5">
+                <ConceptSidebar
+                  items={items}
+                  done={done}
+                  total={total}
+                  language={language}
+                  selectedId={selectedId}
+                />
+              </div>
+            </details>
+          ) : null}
+
+          {/* 넓은 화면 몫. 개념이 0개여도 이 칸은 남겨 둔다 — 빼면 격자에 자식이
+              하나만 남아 대화가 15rem 칸으로 들어간다. */}
+          <div className="hidden lg:block lg:min-h-0 lg:overflow-y-auto lg:pr-1">
             <ConceptSidebar
               items={items}
               done={done}
@@ -132,6 +160,11 @@ export default async function LearningPage({
                 messages={(messageRows ?? []) as LearningMessage[]}
                 alreadyLearned={learnedIds.has(selected.id)}
               />
+            ) : total === 0 ? (
+              // 개념이 하나도 없는 언어. "모두 끝냈다"고 하면 거짓말이 된다.
+              <p className="max-w-[52ch] leading-relaxed text-text-muted">
+                이 언어는 아직 학습할 개념이 준비되지 않았습니다.
+              </p>
             ) : (
               <p className="max-w-[52ch] leading-relaxed text-text-muted">
                 이 언어의 개념을 모두 끝냈습니다. 왼쪽에서 개념을 눌러 복습할 수

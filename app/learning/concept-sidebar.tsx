@@ -36,6 +36,11 @@ export function ConceptSidebar({
   language: LanguageCode;
   selectedId: string | null;
 }) {
+  // 개념이 없으면 그릴 것이 없다. 빈 목록에 진행률을 붙이면 max 와 now 가 모두
+  // 0 인 progressbar 가 되어, 보조기기가 백분율을 계산할 수 없다. 안내 문구는
+  // 부르는 쪽이 띄운다 — 무엇으로 걸렀는지 아는 쪽이 거기다.
+  if (items.length === 0) return null;
+
   return (
     <div>
       {/* 진행률. 막대는 장식이고 숫자가 본문이라, 읽는 값은 aria 로 준다. */}
@@ -68,9 +73,14 @@ export function ConceptSidebar({
             // 아무 일도 안 하니, 아예 상호작용 요소로 만들지 않는다.
             if (state === "locked")
               return (
+                // 흐리게 만들지 않는다. text-muted 에 opacity-55 를 더하면 배경과
+                // 섞여 라이트 테마에서 2.54:1 이 되어 4.5:1 기준에 한참 못 미쳤다.
+                // 지금은 7.18:1(라이트) / 9.00:1(다크) 이다. 잠긴 것은 자물쇠
+                // 아이콘과 보조기기용 "(잠김)" 이 알리고, 누를 수 있는 개념은
+                // text-brand 로 더 진하니 위계도 그대로 남는다.
                 <li
                   key={concept.id}
-                  className="flex items-center gap-2.5 rounded-full px-3.5 py-2 text-sm text-text-muted opacity-55"
+                  className="flex items-center gap-2.5 rounded-full px-3.5 py-2 text-sm text-text-muted"
                 >
                   {icon}
                   <span className="truncate">{concept.name_ko}</span>

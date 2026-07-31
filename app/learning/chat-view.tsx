@@ -50,10 +50,19 @@ export function ChatView({
   // 이 화면에 머무는 동안 문제를 만든 적이 있는가. 새로고침하면 거짓으로
   // 돌아가므로, 그때는 모든 상자가 접힌 채로 시작한다.
   const [madeNow, setMadeNow] = useState(false);
+  // 문제 만들기가 실패한 적이 있는가. 다시 시도할 버튼을 띄우는 근거다.
+  const [makeFailed, setMakeFailed] = useState(false);
   // 보낸 뒤 새로 쌓이는 말풍선. 서버에서 온 messages 뒤에 붙는다.
   const [added, setAdded] = useState<Bubble[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // 서버가 넘겨준 목록의 길이. 흘려 받기를 시작할 때 찍는다.
+  const baseCount = useRef(messages.length);
+  // 그 뒤로 목록이 늘었는가 = router.refresh() 가 방금 저장된 줄을 가져왔는가.
+  // 가져왔으면 DB 쪽이 원본이므로 흘려 받은 말풍선은 그리지 않는다. 둘을 같이
+  // 그리면 같은 답이 두 번 보인다.
+  const covered = messages.length > baseCount.current;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   // 보내는 중에 또 들어온 요청을 버린다. sending 은 다음 렌더까지 안 보인다.
@@ -99,9 +108,15 @@ export function ChatView({
     if (!opening) setDraft("");
 
     // 내 말풍선을 먼저 띄운다. 서버 왕복을 기다리면 누른 것이 안 보인다.
+    //
+    // 지난 말풍선이 이미 서버 목록에 담겼으면(covered) 여기서 비운다. 그리지만
+    // 않고 들고 있으면, 이번 답을 받는 동안 covered 가 거짓으로 돌아가면서
+    // 지난 것이 되살아나 DB 쪽과 겹친다.
+    baseCount.current = messages.length;
+
     const answerId = `tutor-${added.length}`;
     setAdded((prev) => [
-      ...prev,
+      ...(covered ? [] : prev),
       ...(opening
         ? []
         : [{ id: `me-${added.length}`, role: "user" as const, content: mineText }]),
@@ -162,12 +177,20 @@ export function ChatView({
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "보내지 못했습니다.");
-      // 답이 오지 않았으니 빈 튜터 말풍선을 걷어낸다. 내 말은 서버가 이미
-      // 저장했을 수도 있어 남겨 둔다.
-      setAdded((prev) => prev.filter((bubble) => bubble.id !== answerId));
+      // 아무것도 못 받았을 때만 튜터 말풍선을 걷어낸다. 중간에 끊긴 경우에는
+      // 흘러온 만큼을 남긴다 — 서버는 끊긴 자리까지 이미 저장했으므로, 화면에서만
+      // 지우면 읽고 있던 글이 사라지고 새로고침할 때 되살아난다.
+      // 내 말도 서버가 이미 저장했을 수 있어 남겨 둔다.
+      setAdded((prev) =>
+        prev.filter(
+          (bubble) => bubble.id !== answerId || bubble.content.trim() !== "",
+        ),
+      );
       // 첫 설명이 실패했으면 기록을 지운다. 안 지우면 이 페이지에서는 다시
       // 시도할 방법이 없어 설명 없는 개념으로 남는다.
       if (opening) opened.delete(concept.id);
+      // 서버가 남긴 부분 답을 가져온다. 겹침은 covered 가 막는다.
+      router.refresh();
     } finally {
       busyRef.current = false;
       setSending(false);
@@ -214,7 +237,8 @@ export function ChatView({
           savedProblemId: mine?.savedProblemId,
         };
       }),
-    ...streamed,
+    // 서버 목록이 이미 담고 있으면 그리지 않는다. 위의 covered 설명 참고.
+    ...(covered ? [] : streamed),
   ];
 
   // 끝맺기 버튼은 튜터가 매듭을 지었고, 아직 완료로 찍히지 않았고, 지금 글이
@@ -222,7 +246,9 @@ export function ChatView({
   const canFinish =
     !alreadyLearned && !sending && bubbles.some((bubble) => bubble.complete);
 
-  const hasExercise = bubbles.some((bubble) => bubble.problem);
+  // 문제 만들기가 실패했으면 문제가 하나도 없어 버튼도 안 뜬다. 그러면 튜터에게
+  // 다시 말을 걸어 표식을 받아내는 것 말고는 방법이 없다. 실패도 조건에 넣는다.
+  const hasExercise = bubbles.some((bubble) => bubble.problem) || makeFailed;
   // 방금 만든 문제만 펴서 보여주려고 마지막 문제 상자를 표시해 둔다.
   // 페이지를 새로 열면 madeNow 가 거짓이라 전부 접힌 채로 시작한다.
   const lastProblemId = bubbles.filter((b) => b.problem).at(-1)?.id;
@@ -235,12 +261,15 @@ export function ChatView({
       const result = await createExercise(concept.id);
       if (result.error) {
         setError(result.error);
+        setMakeFailed(true);
       } else {
         setMadeNow(true);
+        setMakeFailed(false);
         router.refresh();
       }
     } catch {
       setError("문제를 만들지 못했습니다. 다시 시도해 주세요.");
+      setMakeFailed(true);
     } finally {
       setMaking(false);
     }
@@ -270,12 +299,19 @@ export function ChatView({
       </div>
 
       {/* 대화만 스크롤한다. 페이지는 움직이지 않는다.
-          흘러나오는 글을 보조기기가 따라 읽도록 aria-live 를 둔다. polite 라
-          사용자가 하던 일을 끊지 않는다. */}
+          여기에 aria-live 를 두지 않는다. 대화 전체를 live 영역으로 만들면
+          (1) 글자가 늘어날 때마다 조각이 읽히고, (2) 상자를 펴는 것까지 읽히고,
+          (3) 안쪽의 채점 결과와 오류가 live 영역 안의 live 영역이 되어 같은 말이
+          두 번 읽힌다. 상태는 아래 sr-only 칸이 알리고, 본문은 사용자가 직접
+          읽으러 온다.
+          스크롤되는 글 칸이라 키보드로 들어올 수 있게 포커스를 받는다 — 안에
+          누를 것이 없으면 스크롤할 방법이 없다. /solve 의 채점 결과 칸과 같다.
+          이름이 없으면 정체 모를 정지점이 되므로 region 으로 이름을 준다. */}
       <div
         ref={scrollRef}
-        aria-live="polite"
-        aria-atomic="false"
+        role="region"
+        aria-label="대화 내용"
+        tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto py-6"
       >
         {bubbles.length === 0 ? (
@@ -339,6 +375,16 @@ export function ChatView({
         )}
       </div>
 
+      {/* 무슨 일이 벌어지는지만 알린다. 처음 그려질 때의 내용은 읽히지 않고
+          바뀔 때만 읽히므로, 보내기 전에는 아무 말도 하지 않는다. */}
+      <p aria-live="polite" className="sr-only">
+        {sending
+          ? "답을 받고 있습니다."
+          : making
+            ? "연습 문제를 만들고 있습니다."
+            : "받는 것이 끝났습니다. 대화 내용에서 읽을 수 있습니다."}
+      </p>
+
       {error ? (
         <p role="alert" className="shrink-0 pb-3 text-sm text-text-strong">
           {error}
@@ -355,7 +401,10 @@ export function ChatView({
             onClick={makeExercise}
             className="text-sm text-text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-200 hover:text-text-brand"
           >
-            문제 하나 더
+            {/* 만들기가 실패해 문제가 아직 없을 때는 "하나 더" 가 틀린 말이다. */}
+            {bubbles.some((bubble) => bubble.problem)
+              ? "문제 하나 더"
+              : "연습 문제 만들기"}
           </button>
         </div>
       ) : null}

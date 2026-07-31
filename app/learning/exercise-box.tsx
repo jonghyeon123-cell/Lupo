@@ -205,8 +205,11 @@ export function ExerciseBox({
           ) : null}
 
           {/* 채점이 끝나면 결과가 여기 붙는다. 보조기기가 읽도록 aria-live 를
-              둔다 — 버튼을 누른 자리에서 화면이 바뀌는 것은 눈으로만 보인다. */}
-          <div aria-live="polite" className="empty:hidden">
+              둔다 — 버튼을 누른 자리에서 화면이 바뀌는 것은 눈으로만 보인다.
+              empty:hidden 을 두지 않는다. display:none 은 접근성 트리에서 아예
+              빠지므로, 내용이 생기는 순간 live 영역이 새로 나타난 것이 되어 읽지
+              않는 보조기기가 있다. 비어 있어도 눈에 보이는 것이 없으니 그냥 둔다. */}
+          <div aria-live="polite">
             {grade ? (
               <div className="mt-4 rounded-2xl border border-line px-4 py-3.5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-text-brand">
