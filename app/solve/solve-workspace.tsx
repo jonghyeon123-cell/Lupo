@@ -425,7 +425,15 @@ export function SolveWorkspace({
                 <h3 className="mt-6 text-sm font-semibold text-text-brand">
                   예상 실행 결과
                 </h3>
-                <pre className="mt-2 overflow-x-auto rounded-2xl bg-surface-tint p-4 font-mono text-sm leading-relaxed text-text-strong">
+                {/* pre 는 기본이 줄을 접지 않아 긴 줄이 가로로 뻗는다. 그
+                    스크롤은 pre 가 포커스를 못 받아 키보드로는 움직일 수 없다.
+                    지금 모델은 여기에 실제 출력 대신 설명 문장을 넣는 일이 많아
+                    지킬 열 정렬도 없으므로 접는 쪽을 택했다. 줄바꿈은 그대로
+                    살리고, 공백 없는 긴 덩어리만 break-words 가 끊는다.
+                    세로 스크롤은 이 탭 칸이 이미 갖고 있어 따로 두지 않는다 —
+                    스크롤 상자 안에 또 상자를 만들면 휠이 어디서 걸릴지
+                    예측할 수 없다. */}
+                <pre className="mt-2 whitespace-pre-wrap break-words rounded-2xl bg-surface-tint p-4 font-mono text-sm leading-relaxed text-text-strong">
                   {grade.output}
                 </pre>
               </>
