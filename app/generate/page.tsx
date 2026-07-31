@@ -19,21 +19,23 @@ export default async function GeneratePage() {
 
   const insforge = await createInsforgeServerClient();
 
-  const [conceptRows, learnedRows] = await Promise.all([
+  const [conceptRows, checkedRows] = await Promise.all([
     insforge.database
       .from("concepts")
       .select("*")
       .order("language_code")
       .order("sort_order"),
+    // learned 만 읽으면 방금 체크해 문제를 만든 개념이 다음에 열 때 풀려 있다.
+    // 문제 생성은 learning 까지만 올리므로(actions.ts) 둘 다 읽어야 체크가 남는다.
     insforge.database
       .from("user_concepts")
       .select("concept_id")
-      .eq("status", "learned"),
+      .in("status", ["learning", "learned"]),
   ]);
 
   const concepts = (conceptRows.data ?? []) as Concept[];
-  const learnedIds = (
-    (learnedRows.data ?? []) as { concept_id: string }[]
+  const checkedIds = (
+    (checkedRows.data ?? []) as { concept_id: string }[]
   ).map((row) => row.concept_id);
 
   return (
@@ -55,7 +57,7 @@ export default async function GeneratePage() {
           목록 조회가 끝나기 전에 설정 칸부터 보이게 한다. */}
       <GenerateForm
         concepts={concepts}
-        learnedIds={learnedIds}
+        checkedIds={checkedIds}
         recent={
           <Suspense
             fallback={

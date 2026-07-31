@@ -15,17 +15,19 @@ const NAVY = "#222F4C";
 
 export function GenerateForm({
   concepts,
-  learnedIds,
+  checkedIds,
   recent,
 }: {
   concepts: Concept[];
-  learnedIds: string[];
+  // 처음부터 체크해 둘 개념. learning(문제를 만들어 본 것) 과 learned(학습을
+  // 끝낸 것) 를 함께 받는다. 이름이 learnedIds 가 아닌 이유가 그것이다.
+  checkedIds: string[];
   // 최근에 만든 문제 목록. 서버에서 그린 것을 그대로 꽂는다.
   recent: ReactNode;
 }) {
   const router = useRouter();
   const [language, setLanguage] = useState<LanguageCode>("python");
-  const [checked, setChecked] = useState<Set<string>>(new Set(learnedIds));
+  const [checked, setChecked] = useState<Set<string>>(new Set(checkedIds));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [progress, setProgress] = useState(0);

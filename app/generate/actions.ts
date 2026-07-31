@@ -3,15 +3,14 @@
 import { createInsforgeServerClient } from "@/app/lib/insforge/server";
 import type { LanguageCode } from "@/app/lib/insforge/types";
 import { languageNames } from "@/app/lib/languages";
-import { MODEL, ModelError, askModel } from "@/app/lib/model";
+import { GENERATING, ModelError, askModel } from "@/app/lib/model";
 
 // 만든 문제는 /solve/[id] 에서 푼다. 그래서 화면에 넘기는 건 id 하나면 된다.
 export async function generateProblem(input: {
   languageCode: LanguageCode;
   conceptIds: string[];
 }): Promise<{ id: string | null; error: string | null }> {
-  const apiKey = process.env.GENERATING_API_KEY;
-  if (!apiKey)
+  if (!GENERATING.apiKey)
     return { id: null, error: "GENERATING_API_KEY 가 설정되지 않았습니다." };
   if (input.conceptIds.length === 0)
     return { id: null, error: "개념을 하나 이상 선택해 주세요." };
@@ -38,15 +37,20 @@ export async function generateProblem(input: {
   if (names.length === 0)
     return { id: null, error: "선택한 개념을 찾지 못했습니다." };
 
-  // 학습한 개념을 기록으로 남긴다. 실패해도 문제 생성은 계속한다.
+  // 손댄 개념을 기록으로 남긴다. 실패해도 문제 생성은 계속한다.
+  // learned 가 아니라 learning 인 이유: 문제를 만든 것만으로 배웠다고 볼 수 없다.
+  // 풀지도 않았으니까. learned 로 올리는 건 /learning 의 개념 학습만 한다.
+  // 이 값은 /learning 사이드바의 잠금과 진행률에 영향을 주지 않는다.
   await insforge.database.from("user_concepts").upsert(
     input.conceptIds.map((conceptId) => ({
       user_id: userId,
       concept_id: conceptId,
-      status: "learned",
-      learned_at: new Date().toISOString(),
+      status: "learning",
     })),
-    { onConflict: "user_id,concept_id" },
+    // ignoreDuplicates 가 핵심이다. 이게 없으면 이미 learned 인 개념을 체크해
+    // 문제를 만들 때 learning 으로 덮어써서 사이드바 색이 풀리고 진행률이
+    // 떨어진다. 상태는 위로만 올라간다. 이미 줄이 있으면 손대지 않는다.
+    { onConflict: "user_id,concept_id", ignoreDuplicates: true },
   );
 
   const language = languageNames[input.languageCode];
@@ -62,7 +66,7 @@ export async function generateProblem(input: {
 
   let parsed: Record<string, unknown>;
   try {
-    parsed = await askModel(apiKey, {
+    parsed = await askModel(GENERATING, {
       system:
         "너는 코딩 학습 문제 출제자다. 학습자가 배운 개념만 써서 풀 수 있는 문제를 낸다. JSON 으로만 답한다.",
       prompt,
@@ -89,7 +93,7 @@ export async function generateProblem(input: {
         user_id: userId,
         language_code: input.languageCode,
         source: "generated",
-        llm_model: MODEL,
+        llm_model: GENERATING.model,
         title: text("title") ?? `${language} 연습 문제`,
         statement: text("statement") ?? "",
         input_spec: text("input_spec"),

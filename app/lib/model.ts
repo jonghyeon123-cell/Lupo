@@ -1,13 +1,55 @@
 import OpenAI from "openai";
 
-// 문제 생성(app/generate/actions.ts)과 채점(app/solve/actions.ts)이 같은 모델을
-// 쓴다. 키와 프롬프트, 기대 스키마만 다르므로 호출부는 여기 한 곳에 둔다.
-// 서버 액션에서만 들여온다. 클라이언트로 새면 API 키가 번들에 들어간다.
+// 문제 생성(app/generate/actions.ts), 채점(app/solve/actions.ts), 언어 학습이
+// 이 파일을 거쳐 모델을 부른다. 공급자가 둘(DeepSeek, OpenAI)이라 base URL 과
+// 모델, 파라미터를 한 묶음으로 묶어 넘긴다.
+// 서버 액션과 라우트 핸들러에서만 들여온다. 클라이언트로 새면 키가 번들에 들어간다.
+
+// 부를 곳 한 군데의 설정 묶음. 키가 없으면 apiKey 가 빈 문자열이 되므로
+// 부르는 쪽에서 먼저 확인하고 안내 문구를 낸다.
+export type Provider = {
+  // 잔액 부족 안내에 쓰는 사람 읽는 이름.
+  label: string;
+  baseURL: string;
+  model: string;
+  apiKey: string;
+  maxTokens: number;
+  // 값이 있으면 OpenAI 추론 모델로 본다. 그 계열은 max_tokens 를 거부하고
+  // max_completion_tokens 를 받으며, 그 한도에 추론 토큰이 함께 계산된다.
+  // 두 차이가 항상 같이 오므로 칸 하나로 가른다.
+  reasoningEffort?: "low" | "medium" | "high";
+};
 
 // DeepSeek 은 OpenAI 호환이라 공식 openai SDK 에 base URL 만 바꿔 쓴다.
-const BASE_URL = "https://api.deepseek.com";
 // 생성과 채점이 같은 모델을 쓴다. GENERATING_MODEL 로 둘 다 덮어쓴다.
-export const MODEL = process.env.GENERATING_MODEL ?? "deepseek-v4-pro";
+const deepseek = {
+  label: "DeepSeek",
+  baseURL: "https://api.deepseek.com",
+  model: process.env.GENERATING_MODEL ?? "deepseek-v4-pro",
+  maxTokens: 8000,
+};
+
+export const GENERATING: Provider = {
+  ...deepseek,
+  apiKey: process.env.GENERATING_API_KEY ?? "",
+};
+
+export const GRADING: Provider = {
+  ...deepseek,
+  apiKey: process.env.GRADING_API_KEY ?? "",
+};
+
+// 언어 학습(/learning)의 튜터 대화용. 한도를 넉넉히 두는 건 추론 토큰이 이
+// 한도를 같이 먹기 때문이다. 빡빡하게 잡으면 추론에 다 쓰고 본문이 빈 채로
+// finish_reason 이 length 로 돌아온다.
+export const LEARNING: Provider = {
+  label: "OpenAI",
+  baseURL: "https://api.openai.com/v1",
+  model: "gpt-5.6-luna",
+  apiKey: process.env.LEARNING_API_KEY ?? "",
+  maxTokens: 32000,
+  reasoningEffort: "medium",
+};
 
 // 실패 사유는 삼키지 않고 한국어 메시지로 바꿔 화면까지 올린다.
 export class ModelError extends Error {}
@@ -45,14 +87,20 @@ function checkShape(
 
 async function callModel(
   client: OpenAI,
+  provider: Provider,
   system: string,
   prompt: string,
 ): Promise<string> {
   let completion;
   try {
     completion = await client.chat.completions.create({
-      model: MODEL,
-      max_tokens: 8000,
+      model: provider.model,
+      ...(provider.reasoningEffort
+        ? {
+            max_completion_tokens: provider.maxTokens,
+            reasoning_effort: provider.reasoningEffort,
+          }
+        : { max_tokens: provider.maxTokens }),
       // ponytail: DeepSeek 은 json_schema 를 아직 안 받는다("This response_format
       // type is unavailable now"). json_object 로 문법만 잡고 키/타입은
       // checkShape 로 확인한다. 스키마가 열리면 이 검증은 지워도 된다.
@@ -68,8 +116,13 @@ async function callModel(
     if (error instanceof OpenAI.APIError) {
       if (error.status === 401)
         throw new ModelError("API 키가 유효하지 않습니다.");
-      if (error.status === 402)
-        throw new ModelError("잔액이 부족합니다. DeepSeek 계정을 확인해 주세요.");
+      // DeepSeek 은 잔액 부족을 402 로 주고, OpenAI 는 429 에 insufficient_quota
+      // 를 실어 준다. 코드를 안 보면 잔액 문제가 "요청이 몰렸습니다" 로 나가서
+      // 사용자가 영원히 재시도한다.
+      if (error.status === 402 || error.code === "insufficient_quota")
+        throw new ModelError(
+          `잔액이 부족합니다. ${provider.label} 계정을 확인해 주세요.`,
+        );
       if (error.status === 429)
         throw new ModelError("요청이 몰렸습니다. 잠시 후 다시 시도해 주세요.");
       throw new ModelError(`모델 호출에 실패했습니다. (${error.status})`);
@@ -90,10 +143,13 @@ async function callModel(
 // 두 호출부가 같은 재시도가 필요하므로 여기 한 곳에 둔다.
 // 형식이 어긋나면 원본을 로그로 남기고 보정 지시를 붙여 한 번만 더 부른다.
 export async function askModel(
-  apiKey: string,
+  provider: Provider,
   input: { system: string; prompt: string; shape: Record<string, FieldType> },
 ): Promise<Record<string, unknown>> {
-  const client = new OpenAI({ apiKey, baseURL: BASE_URL });
+  const client = new OpenAI({
+    apiKey: provider.apiKey,
+    baseURL: provider.baseURL,
+  });
   const keys = Object.entries(input.shape)
     .map(([key, type]) => `${key}(${type})`)
     .join(", ");
@@ -112,7 +168,7 @@ export async function askModel(
             "다른 텍스트나 설명은 덧붙이지 마라.",
           ].join("\n");
 
-    const content = await callModel(client, input.system, prompt);
+    const content = await callModel(client, provider, input.system, prompt);
 
     let parsed: unknown;
     try {

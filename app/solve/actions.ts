@@ -2,7 +2,7 @@
 
 import { createInsforgeServerClient } from "@/app/lib/insforge/server";
 import { languageLabel } from "@/app/lib/languages";
-import { ModelError, askModel } from "@/app/lib/model";
+import { GRADING, ModelError, askModel } from "@/app/lib/model";
 
 export type GradeResult = {
   passed: boolean;
@@ -14,8 +14,7 @@ export async function gradeSolution(input: {
   problemId: string;
   code: string;
 }): Promise<{ result: GradeResult | null; error: string | null }> {
-  const apiKey = process.env.GRADING_API_KEY;
-  if (!apiKey)
+  if (!GRADING.apiKey)
     return { result: null, error: "GRADING_API_KEY 가 설정되지 않았습니다." };
   if (!input.code.trim())
     return { result: null, error: "채점할 코드가 비어 있습니다." };
@@ -44,7 +43,7 @@ export async function gradeSolution(input: {
 
   let parsed: Record<string, unknown>;
   try {
-    parsed = await askModel(apiKey, {
+    parsed = await askModel(GRADING, {
       system:
         "너는 코딩 학습 채점자다. 코드를 읽고 문제를 푸는지 판단한다. JSON 으로만 답한다.",
       prompt: [
