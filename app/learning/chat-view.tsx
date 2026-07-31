@@ -4,9 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, PaperPlaneRight } from "@phosphor-icons/react/dist/ssr";
 
-import type { Concept, LearningMessage } from "@/app/lib/insforge/types";
-import { completeConcept } from "./actions";
-import { stripLessonEnd } from "./marker";
+import type {
+  Concept,
+  LanguageCode,
+  LearningMessage,
+} from "@/app/lib/insforge/types";
+import { completeConcept, createExercise } from "./actions";
+import { readPayload, type Exercise } from "./exercise";
+import { ExerciseBox } from "./exercise-box";
+import { stripMarkers } from "./marker";
 
 type Bubble = { id: string; role: "tutor" | "user"; content: string };
 
@@ -35,6 +41,10 @@ export function ChatView({
   const router = useRouter();
   const [draft, setDraft] = useState("");
   const [finishing, setFinishing] = useState(false);
+  const [making, setMaking] = useState(false);
+  // 이 화면에 머무는 동안 문제를 만든 적이 있는가. 새로고침하면 거짓으로
+  // 돌아가므로, 그때는 모든 상자가 접힌 채로 시작한다.
+  const [madeNow, setMadeNow] = useState(false);
   // 보낸 뒤 새로 쌓이는 말풍선. 서버에서 온 messages 뒤에 붙는다.
   const [added, setAdded] = useState<Bubble[]>([]);
   const [sending, setSending] = useState(false);
@@ -43,6 +53,9 @@ export function ChatView({
   const scrollRef = useRef<HTMLDivElement>(null);
   // 보내는 중에 또 들어온 요청을 버린다. sending 은 다음 렌더까지 안 보인다.
   const busyRef = useRef(false);
+  // 흘러온 글 전체. 표식 검사에 쓴다. 상태로 하면 스트림이 끝난 직후에 읽을 때
+  // 마지막 조각이 아직 반영되지 않는다.
+  const fullRef = useRef("");
 
   // 개념을 바꿀 때 이 안에 쌓아 둔 말풍선을 비우는 일은 여기서 하지 않는다.
   // 부르는 쪽이 key={concept.id} 를 주어 컴포넌트를 새로 만든다. 그게 React 가
@@ -112,6 +125,7 @@ export function ChatView({
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      fullRef.current = "";
 
       // 조각이 올 때마다 마지막 튜터 말풍선에 이어 붙인다.
       for (;;) {
@@ -119,6 +133,9 @@ export function ChatView({
         if (done) break;
         const piece = decoder.decode(value, { stream: true });
         if (!piece) continue;
+        // 표식 검사는 상태가 아니라 이 ref 로 한다. setAdded 는 다음 렌더까지
+        // 반영되지 않아, 스트림이 끝난 직후에 상태를 읽으면 마지막 조각이 빠진다.
+        fullRef.current += piece;
         setAdded((prev) =>
           prev.map((bubble) =>
             bubble.id === answerId
@@ -128,8 +145,15 @@ export function ChatView({
         );
       }
 
+      // 튜터가 연습으로 넘어가겠다고 했으면 문제를 만들어 온다. 표식이 온
+      // 자리에서 바로 부르지 않고 스트림이 끝난 뒤에 부르는 이유는, 만들기가
+      // 끝나면 목록을 다시 읽어야 하는데 그걸 스트리밍 중에 하면 흘러오던
+      // 말풍선이 갈려 나가기 때문이다.
+      const asked = stripMarkers(fullRef.current).exercise;
+
       // 저장은 서버가 스트림 끝에 한다. 새로고침해도 남게 하려면 서버가 넘겨준
       // 목록을 다시 읽어야 하므로 이 자리에서 갱신한다.
+      if (asked) await makeExercise();
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "보내지 못했습니다.");
@@ -148,20 +172,29 @@ export function ChatView({
   // 표식은 받을 때가 아니라 그릴 때 걷어낸다. 그래야 조각 경계에 걸쳐 와도
   // 새 나가지 않는다 — 늘 "지금까지 모인 글 전체" 를 보고 자르기 때문이다.
   const streamed = added.map((bubble) => {
-    const { body, complete } = stripLessonEnd(bubble.content);
-    return { ...bubble, content: body, complete };
+    const { body, complete } = stripMarkers(bubble.content);
+    return { ...bubble, content: body, complete, problem: undefined };
   });
 
-  const bubbles = [
-    ...messages.map((m) => ({
-      id: m.id,
-      role: m.role,
-      content: m.content,
-      // 저장된 메시지는 표식이 이미 걷힌 상태로 들어온다. 대신 payload 에
-      // 남겨 둔 표시를 본다. 새로고침해도 버튼이 다시 뜨는 근거다.
-      complete:
-        (m.payload as { complete?: boolean } | null)?.complete === true,
-    })),
+  const bubbles: {
+    id: string;
+    role: "tutor" | "user";
+    content: string;
+    complete: boolean;
+    problem?: Exercise;
+  }[] = [
+    ...messages.map((m) => {
+      const payload = readPayload(m.payload);
+      return {
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        // 저장된 메시지는 표식이 이미 걷힌 상태로 들어온다. 대신 payload 에
+        // 남겨 둔 표시를 본다. 새로고침해도 버튼이 다시 뜨는 근거다.
+        complete: payload.complete === true,
+        problem: payload.problem,
+      };
+    }),
     ...streamed,
   ];
 
@@ -169,6 +202,30 @@ export function ChatView({
   // 흘러오는 중이 아닐 때만 뜬다.
   const canFinish =
     !alreadyLearned && !sending && bubbles.some((bubble) => bubble.complete);
+
+  const hasExercise = bubbles.some((bubble) => bubble.problem);
+  // 방금 만든 문제만 펴서 보여주려고 마지막 문제 상자를 표시해 둔다.
+  // 페이지를 새로 열면 madeNow 가 거짓이라 전부 접힌 채로 시작한다.
+  const lastProblemId = bubbles.filter((b) => b.problem).at(-1)?.id;
+
+  // 연습 문제를 만들어 온다. 튜터가 표식을 보냈을 때, 또는 사용자가
+  // "문제 하나 더" 를 눌렀을 때 불린다.
+  async function makeExercise() {
+    setMaking(true);
+    try {
+      const result = await createExercise(concept.id);
+      if (result.error) {
+        setError(result.error);
+      } else {
+        setMadeNow(true);
+        router.refresh();
+      }
+    } catch {
+      setError("문제를 만들지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      setMaking(false);
+    }
+  }
 
   async function finish() {
     setFinishing(true);
@@ -208,31 +265,53 @@ export function ChatView({
           </p>
         ) : (
           <ol className="flex flex-col gap-5">
-            {bubbles.map((bubble) => (
-              <li
-                key={bubble.id}
-                className={
-                  bubble.role === "user" ? "flex justify-end" : "flex justify-start"
-                }
-              >
-                <div
-                  className={`max-w-[44rem] whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+            {bubbles.map((bubble) =>
+              // 연습 문제 줄은 말풍선이 아니라 상자로 그린다. 코드창과 터미널이
+              // 들어가야 해서 말풍선 폭으로는 좁다.
+              bubble.problem ? (
+                <li key={bubble.id}>
+                  <ExerciseBox
+                    problem={bubble.problem}
+                    language={concept.language_code as LanguageCode}
+                    defaultOpen={madeNow && bubble.id === lastProblemId}
+                  />
+                </li>
+              ) : (
+                <li
+                  key={bubble.id}
+                  className={
                     bubble.role === "user"
-                      ? "bg-surface-invert text-text-on-invert"
-                      : "border border-line text-text-strong"
-                  }`}
+                      ? "flex justify-end"
+                      : "flex justify-start"
+                  }
                 >
-                  {/* 말한 사람을 색과 위치로만 알리면 보조기기에는 정보가 없다. */}
-                  <span className="sr-only">
-                    {bubble.role === "user" ? "나: " : "튜터: "}
-                  </span>
-                  {bubble.content ||
-                    (bubble.role === "tutor" ? (
-                      <span className="text-text-muted">생각하고 있습니다.</span>
-                    ) : null)}
-                </div>
+                  <div
+                    className={`max-w-[44rem] whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      bubble.role === "user"
+                        ? "bg-surface-invert text-text-on-invert"
+                        : "border border-line text-text-strong"
+                    }`}
+                  >
+                    {/* 말한 사람을 색과 위치로만 알리면 보조기기에는 정보가 없다. */}
+                    <span className="sr-only">
+                      {bubble.role === "user" ? "나: " : "튜터: "}
+                    </span>
+                    {bubble.content ||
+                      (bubble.role === "tutor" ? (
+                        <span className="text-text-muted">
+                          생각하고 있습니다.
+                        </span>
+                      ) : null)}
+                  </div>
+                </li>
+              ),
+            )}
+
+            {making ? (
+              <li className="text-sm text-text-muted">
+                연습 문제를 만들고 있습니다.
               </li>
-            ))}
+            ) : null}
           </ol>
         )}
       </div>
@@ -243,7 +322,22 @@ export function ChatView({
         </p>
       ) : null}
 
-      {/* 끝맺기. 튜저가 매듭을 지으면 여기서 사용자가 직접 완료를 누른다 —
+      {/* 문제를 더 받는 길. 개념당 기본 한 개이고, 더 풀고 싶으면 여기서 받는다.
+          문제가 한 번이라도 나온 뒤에만 띄운다 — 설명도 안 들은 상태에서
+          문제부터 받는 흐름은 만들지 않는다. */}
+      {hasExercise && !sending && !making ? (
+        <div className="shrink-0 pb-3">
+          <button
+            type="button"
+            onClick={makeExercise}
+            className="text-sm text-text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-200 hover:text-text-brand"
+          >
+            문제 하나 더
+          </button>
+        </div>
+      ) : null}
+
+      {/* 끝맺기. 튜터가 매듭을 지으면 여기서 사용자가 직접 완료를 누른다 —
           설명이 끝났다고 저절로 넘어가지 않는다. */}
       {canFinish ? (
         <div className="shrink-0 pb-4">

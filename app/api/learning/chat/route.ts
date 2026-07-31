@@ -1,12 +1,9 @@
-import { buildCurriculum } from "@/app/learning/curriculum";
-import { stripLessonEnd } from "@/app/learning/marker";
+import { loadConceptAccess } from "@/app/learning/access";
+import { stripMarkers } from "@/app/learning/marker";
 import { OPENING_TURN, tutorSystemPrompt } from "@/app/learning/prompt";
 import { createInsforgeAdminClient } from "@/app/lib/insforge/admin";
-import {
-  createInsforgeServerClient,
-  getCurrentUser,
-} from "@/app/lib/insforge/server";
-import type { Concept, LearningMessage } from "@/app/lib/insforge/types";
+import { getCurrentUser } from "@/app/lib/insforge/server";
+import type { LearningMessage } from "@/app/lib/insforge/types";
 import { languageLabel } from "@/app/lib/languages";
 import { LEARNING, ModelError, streamModel, type ChatTurn } from "@/app/lib/model";
 
@@ -66,44 +63,13 @@ export async function POST(request: Request) {
       return bad(`한 번에 ${MAX_MESSAGE}자까지 보낼 수 있습니다.`, 400);
   }
 
-  const insforge = await createInsforgeServerClient();
+  // 개념 조회와 잠금 확인은 서버 액션들과 같은 함수를 쓴다 — 규칙이 갈라지면
+  // 한쪽만 고쳐진다. 클라이언트가 보낸 값으로 프롬프트를 만들지 않는다.
+  const access = await loadConceptAccess(conceptId);
+  if (!access) return bad("개념을 찾지 못했습니다.", 404);
+  if (!access.openable) return bad("아직 열리지 않은 개념입니다.", 403);
 
-  // 개념이 정말 존재하는지, 그리고 어느 언어인지 DB 에서 읽는다. 클라이언트가
-  // 보낸 값으로 프롬프트를 만들지 않는다.
-  const { data: conceptRows } = await insforge.database
-    .from("concepts")
-    .select("*")
-    .eq("id", conceptId)
-    .limit(1);
-
-  const concept = (conceptRows as Concept[] | null)?.[0];
-  if (!concept) return bad("개념을 찾지 못했습니다.", 404);
-
-  // 잠긴 개념으로는 대화할 수 없다. 잠금 규칙을 여기서 다시 쓰지 않고
-  // 화면과 같은 함수를 쓴다 — 규칙이 두 곳에 갈라지면 한쪽만 고쳐진다.
-  const [{ data: siblingRows }, { data: learnedRows }] = await Promise.all([
-    insforge.database
-      .from("concepts")
-      .select("*")
-      .eq("language_code", concept.language_code)
-      .order("sort_order"),
-    insforge.database
-      .from("user_concepts")
-      .select("concept_id")
-      .eq("status", "learned"),
-  ]);
-
-  const siblings = (siblingRows ?? []) as Concept[];
-  const learnedIds = new Set(
-    ((learnedRows ?? []) as { concept_id: string }[]).map(
-      (row) => row.concept_id,
-    ),
-  );
-
-  const { openableIds } = buildCurriculum(siblings, learnedIds);
-
-  if (!openableIds.has(concept.id))
-    return bad("아직 열리지 않은 개념입니다.", 403);
+  const { insforge, concept, siblings, learnedIds } = access;
 
   // 분당 횟수 제한. learning_messages 를 그대로 세므로 따로 저장할 곳이 없다.
   const since = new Date(Date.now() - 60_000).toISOString();
@@ -222,7 +188,9 @@ export async function POST(request: Request) {
         // 표식은 저장 전에 걷어낸다. 남겨 두면 다음 요청의 지난 대화에 섞여
         // 들어가 모델이 그걸 흉내내며 아무 때나 끝맺으려 한다.
         // 대신 payload 에 표시를 남겨, 새로고침해도 버튼이 다시 뜨게 한다.
-        const { body, complete } = stripLessonEnd(answer);
+        // exercise 표식은 저장하지 않는다 — 문제 자체가 다음 줄로 쌓이므로
+        // 그 줄의 존재가 곧 기록이다.
+        const { body, complete } = stripMarkers(answer);
 
         if (body.trim()) {
           await insforge.database.from("learning_messages").insert([
