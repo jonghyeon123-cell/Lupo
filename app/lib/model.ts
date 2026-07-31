@@ -85,6 +85,37 @@ function checkShape(
   });
 }
 
+// 모델 호출 실패를 사용자에게 보여줄 한국어로 바꾼다. JSON 경로와 스트리밍
+// 경로가 같은 실패를 겪으므로 한 곳에 둔다. 항상 던지므로 반환 타입이 never 다.
+function toModelError(error: unknown, provider: Provider): never {
+  if (error instanceof OpenAI.APIConnectionError)
+    throw new ModelError("모델 서버에 연결하지 못했습니다.");
+  if (error instanceof OpenAI.APIError) {
+    if (error.status === 401) throw new ModelError("API 키가 유효하지 않습니다.");
+    // DeepSeek 은 잔액 부족을 402 로 주고, OpenAI 는 429 에 insufficient_quota
+    // 를 실어 준다. 코드를 안 보면 잔액 문제가 "요청이 몰렸습니다" 로 나가서
+    // 사용자가 영원히 재시도한다.
+    if (error.status === 402 || error.code === "insufficient_quota")
+      throw new ModelError(
+        `잔액이 부족합니다. ${provider.label} 계정을 확인해 주세요.`,
+      );
+    if (error.status === 429)
+      throw new ModelError("요청이 몰렸습니다. 잠시 후 다시 시도해 주세요.");
+    throw new ModelError(`모델 호출에 실패했습니다. (${error.status})`);
+  }
+  throw error;
+}
+
+// 공급자별 파라미터 차이. OpenAI 추론 모델은 max_tokens 를 거부한다.
+function limitParams(provider: Provider) {
+  return provider.reasoningEffort
+    ? {
+        max_completion_tokens: provider.maxTokens,
+        reasoning_effort: provider.reasoningEffort,
+      }
+    : { max_tokens: provider.maxTokens };
+}
+
 async function callModel(
   client: OpenAI,
   provider: Provider,
@@ -95,12 +126,7 @@ async function callModel(
   try {
     completion = await client.chat.completions.create({
       model: provider.model,
-      ...(provider.reasoningEffort
-        ? {
-            max_completion_tokens: provider.maxTokens,
-            reasoning_effort: provider.reasoningEffort,
-          }
-        : { max_tokens: provider.maxTokens }),
+      ...limitParams(provider),
       // ponytail: DeepSeek 은 json_schema 를 아직 안 받는다("This response_format
       // type is unavailable now"). json_object 로 문법만 잡고 키/타입은
       // checkShape 로 확인한다. 스키마가 열리면 이 검증은 지워도 된다.
@@ -111,23 +137,7 @@ async function callModel(
       ],
     });
   } catch (error) {
-    if (error instanceof OpenAI.APIConnectionError)
-      throw new ModelError("모델 서버에 연결하지 못했습니다.");
-    if (error instanceof OpenAI.APIError) {
-      if (error.status === 401)
-        throw new ModelError("API 키가 유효하지 않습니다.");
-      // DeepSeek 은 잔액 부족을 402 로 주고, OpenAI 는 429 에 insufficient_quota
-      // 를 실어 준다. 코드를 안 보면 잔액 문제가 "요청이 몰렸습니다" 로 나가서
-      // 사용자가 영원히 재시도한다.
-      if (error.status === 402 || error.code === "insufficient_quota")
-        throw new ModelError(
-          `잔액이 부족합니다. ${provider.label} 계정을 확인해 주세요.`,
-        );
-      if (error.status === 429)
-        throw new ModelError("요청이 몰렸습니다. 잠시 후 다시 시도해 주세요.");
-      throw new ModelError(`모델 호출에 실패했습니다. (${error.status})`);
-    }
-    throw error;
+    toModelError(error, provider);
   }
 
   const choice = completion.choices[0];
@@ -138,6 +148,47 @@ async function callModel(
   if (!content) throw new ModelError("응답이 비어 있습니다.");
 
   return content;
+}
+
+// 튜터 대화용. askModel 과 갈라지는 이유: askModel 은 답을 통째로 받아 JSON 인지
+// 검사하고 틀리면 다시 부른다. 글자가 조금씩 오는 방식에서는 다 오기 전까지
+// JSON 여부를 알 수 없어 그 구조를 쓸 수 없다. 대화는 검사할 칸이 없으니
+// 검사 없는 길을 따로 낸다.
+//
+// 글 조각을 그대로 흘려보낸다. HTTP 응답으로 감싸는 일은 부르는 쪽이 한다.
+export type ChatTurn = {
+  role: "system" | "user" | "assistant";
+  content: string;
+};
+
+export async function* streamModel(
+  provider: Provider,
+  messages: ChatTurn[],
+): AsyncGenerator<string> {
+  const client = new OpenAI({
+    apiKey: provider.apiKey,
+    baseURL: provider.baseURL,
+  });
+
+  let stream;
+  try {
+    stream = await client.chat.completions.create({
+      model: provider.model,
+      ...limitParams(provider),
+      stream: true,
+      messages,
+    });
+  } catch (error) {
+    toModelError(error, provider);
+  }
+
+  // ponytail: 여기서 터지면 이미 첫 바이트가 나갔을 수 있어 HTTP 상태를 못
+  // 바꾼다. 부르는 쪽이 스트림을 닫고, 사용자는 답이 중간에 끊긴 것으로 본다.
+  // 끊긴 자리까지는 저장되므로 다시 물어보면 이어갈 수 있다.
+  for await (const chunk of stream) {
+    const delta = chunk.choices[0]?.delta?.content;
+    if (delta) yield delta;
+  }
 }
 
 // 두 호출부가 같은 재시도가 필요하므로 여기 한 곳에 둔다.

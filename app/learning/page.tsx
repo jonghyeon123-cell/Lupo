@@ -124,9 +124,13 @@ export default async function LearningPage({
 
           <div className="lg:min-h-0">
             {selected ? (
+              // key 로 개념이 바뀔 때 대화창을 새로 만든다. 안 그러면 앞 개념에서
+              // 주고받던 말풍선과 입력 중이던 글이 그대로 남아 섞인다.
               <ChatView
+                key={selected.id}
                 concept={selected}
                 messages={(messageRows ?? []) as LearningMessage[]}
+                alreadyLearned={learnedIds.has(selected.id)}
               />
             ) : (
               <p className="max-w-[52ch] leading-relaxed text-text-muted">
