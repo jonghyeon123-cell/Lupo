@@ -1,28 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { LanguageSelect } from "@/app/components/language-select";
 import type { LanguageCode } from "@/app/lib/insforge/types";
 
-const labels: Record<LanguageCode, string> = {
-  python: "Python",
-  c: "C",
-  verilog: "Verilog",
-};
-
-// 드롭다운은 public.languages 의 세 언어만 다룬다. 목록은 LanguageSelect 가 갖고 있다.
-export function LanguagePicker() {
-  const [language, setLanguage] = useState<LanguageCode>("python");
+// 고른 언어를 주소에 담는다. 개념 목록과 대화는 서버가 읽으므로 상태를 들고
+// 있지 않고 주소만 바꾼다. record/language-filter.tsx 와 같은 방식이다.
+// concept 은 일부러 떼고 넘긴다 — 다른 언어의 개념 id 를 들고 가면 맞지 않는다.
+export function LanguagePicker({ value }: { value: LanguageCode }) {
+  const router = useRouter();
 
   return (
-    <div>
-      <LanguageSelect value={language} onChange={setLanguage} />
-
-      <p className="mt-6 text-text-muted">
-        선택한 언어: {labels[language]}
-      </p>
-      <p className="mt-2 text-text-muted">학습 내용은 준비 중입니다.</p>
-    </div>
+    <LanguageSelect
+      value={value}
+      onChange={(code) =>
+        router.push(`/learning?lang=${code}`, { scroll: false })
+      }
+    />
   );
 }
