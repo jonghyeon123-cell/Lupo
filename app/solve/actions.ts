@@ -1,14 +1,13 @@
 "use server";
 
+import { gradeCode, type Grade } from "@/app/lib/grade";
 import { createInsforgeServerClient } from "@/app/lib/insforge/server";
 import { languageLabel } from "@/app/lib/languages";
-import { GRADING, ModelError, askModel } from "@/app/lib/model";
+import { GRADING, ModelError } from "@/app/lib/model";
 
-export type GradeResult = {
-  passed: boolean;
-  output: string;
-  feedback: string;
-};
+// 채점 프롬프트는 /learning 과 공유한다(app/lib/grade.ts). 이름은 그대로 둔다 —
+// 부르는 쪽을 건드릴 이유가 없다.
+export type GradeResult = Grade;
 
 export async function gradeSolution(input: {
   problemId: string;
@@ -39,43 +38,18 @@ export async function gradeSolution(input: {
   )?.[0];
   if (!problem) return { result: null, error: "문제를 찾지 못했습니다." };
 
-  const language = languageLabel(problem.language_code);
-
-  let parsed: Record<string, unknown>;
+  let result: GradeResult;
   try {
-    parsed = await askModel(GRADING, {
-      system:
-        "너는 코딩 학습 채점자다. 코드를 읽고 문제를 푸는지 판단한다. JSON 으로만 답한다.",
-      prompt: [
-        `언어: ${language}`,
-        `문제 제목: ${problem.title}`,
-        `문제 내용: ${problem.statement}`,
-        "학습자가 작성한 코드:",
-        "```",
-        input.code,
-        "```",
-        "이 코드가 문제를 올바르게 푸는지 판단하라.",
-        "JSON 으로만 답하라. 키는 passed(boolean), output(string), feedback(string).",
-        "output 에는 이 코드를 실행했을 때 나올 것으로 보이는 결과를 적는다.",
-        "feedback 은 한국어로 설명하고 틀렸다면 어디가 왜 틀렸는지 짚는다.",
-      ].join("\n"),
-      shape: {
-        passed: "boolean",
-        // 출력이 없는 문제도 있으므로 빈 문자열을 허용한다.
-        output: "string?",
-        feedback: "string",
-      },
+    result = await gradeCode({
+      language: languageLabel(problem.language_code),
+      title: problem.title,
+      statement: problem.statement,
+      code: input.code,
     });
   } catch (error) {
     if (error instanceof ModelError) return { result: null, error: error.message };
     throw error;
   }
-
-  const result: GradeResult = {
-    passed: parsed.passed === true,
-    output: typeof parsed.output === "string" ? parsed.output : "",
-    feedback: typeof parsed.feedback === "string" ? parsed.feedback : "",
-  };
 
   // 채점 기록. 저장 실패는 채점 결과를 막지 않는다.
   await insforge.database.from("submissions").insert([

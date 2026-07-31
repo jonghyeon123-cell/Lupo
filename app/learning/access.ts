@@ -73,6 +73,31 @@ export async function loadConceptAccess(
   };
 }
 
+// 1분에 남길 수 있는 줄 수. 학습 페이지의 모델 호출(대화, 문제 만들기, 채점)은
+// 전부 learning_messages 에 줄을 남기므로, 그 줄을 세는 것으로 세 곳을 한꺼번에
+// 막는다. 로그인만으로는 반복 호출을 막지 못하고 요금은 우리가 낸다.
+//
+// 대화 한 번이 두 줄(내 말 + 튜터 답), 채점 한 번이 두 줄(코드 + 결과),
+// 문제 만들기가 한 줄이다. 20 이면 사람이 손으로 닿을 속도의 한참 위다.
+export const MAX_PER_MINUTE = 20;
+
+// ponytail: 따로 저장할 곳을 만들지 않고 표를 센다. 요청마다 조회가 한 번 더
+// 나가지만, 카운터를 둘 자리를 만드는 것보다 짧다. 부하가 문제가 되면 그때
+// 메모리 카운터나 Redis 로 올린다.
+export async function overRateLimit(
+  insforge: Awaited<ReturnType<typeof createInsforgeServerClient>>,
+): Promise<boolean> {
+  const since = new Date(Date.now() - 60_000).toISOString();
+
+  // RLS 가 본인 줄만 돌려주므로 user_id 조건을 걸지 않는다.
+  const { data } = await insforge.database
+    .from("learning_messages")
+    .select("id")
+    .gte("created_at", since);
+
+  return (data ?? []).length >= MAX_PER_MINUTE;
+}
+
 // 연습 문제에 쓸 수 있는 개념 이름. 학습자가 아직 안 배운 문법이 문제에
 // 나오면 안 되므로, 배운 것 + 지금 배우는 것만 넘긴다.
 export function usableConceptNames(access: ConceptAccess): string[] {

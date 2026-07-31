@@ -10,7 +10,12 @@ import type {
   LearningMessage,
 } from "@/app/lib/insforge/types";
 import { completeConcept, createExercise } from "./actions";
-import { readPayload, type Exercise } from "./exercise";
+import {
+  groupByProblem,
+  readPayload,
+  type Exercise,
+  type Grade,
+} from "./exercise";
 import { ExerciseBox } from "./exercise-box";
 import { stripMarkers } from "./marker";
 
@@ -176,25 +181,39 @@ export function ChatView({
     return { ...bubble, content: body, complete, problem: undefined };
   });
 
+  // 낸 코드, 채점 결과, 저장한 문제 id 는 말풍선이 아니라 그 문제 상자 안으로
+  // 들어간다. 어느 문제에 속하는지는 payload.problemMessageId 가 알려준다.
+  const attached = groupByProblem(messages);
+
   const bubbles: {
     id: string;
     role: "tutor" | "user";
     content: string;
     complete: boolean;
     problem?: Exercise;
+    savedCode?: string;
+    savedGrade?: Grade;
+    savedProblemId?: string;
   }[] = [
-    ...messages.map((m) => {
-      const payload = readPayload(m.payload);
-      return {
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        // 저장된 메시지는 표식이 이미 걷힌 상태로 들어온다. 대신 payload 에
-        // 남겨 둔 표시를 본다. 새로고침해도 버튼이 다시 뜨는 근거다.
-        complete: payload.complete === true,
-        problem: payload.problem,
-      };
-    }),
+    ...messages
+      // 위에서 상자 안으로 접어 넣은 줄들은 말풍선으로 그리지 않는다.
+      .filter((m) => !readPayload(m.payload).problemMessageId)
+      .map((m) => {
+        const payload = readPayload(m.payload);
+        const mine = attached.get(m.id);
+        return {
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          // 저장된 메시지는 표식이 이미 걷힌 상태로 들어온다. 대신 payload 에
+          // 남겨 둔 표시를 본다. 새로고침해도 버튼이 다시 뜨는 근거다.
+          complete: payload.complete === true,
+          problem: payload.problem,
+          savedCode: mine?.code,
+          savedGrade: mine?.grade,
+          savedProblemId: mine?.savedProblemId,
+        };
+      }),
     ...streamed,
   ];
 
@@ -273,6 +292,10 @@ export function ChatView({
                   <ExerciseBox
                     problem={bubble.problem}
                     language={concept.language_code as LanguageCode}
+                    messageId={bubble.id}
+                    savedCode={bubble.savedCode}
+                    savedGrade={bubble.savedGrade}
+                    savedProblemId={bubble.savedProblemId}
                     defaultOpen={madeNow && bubble.id === lastProblemId}
                   />
                 </li>

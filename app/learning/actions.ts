@@ -2,11 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 
+import { gradeCode, type Grade } from "@/app/lib/grade";
 import { createInsforgeServerClient } from "@/app/lib/insforge/server";
+import type { LearningMessage } from "@/app/lib/insforge/types";
 import { isLanguageCode, languageLabel } from "@/app/lib/languages";
-import { GENERATING, ModelError, askModel } from "@/app/lib/model";
-import { loadConceptAccess, usableConceptNames } from "./access";
-import type { Exercise } from "./exercise";
+import { GENERATING, GRADING, ModelError, askModel } from "@/app/lib/model";
+import { loadConceptAccess, overRateLimit, usableConceptNames } from "./access";
+import { groupByProblem, readPayload, type Exercise } from "./exercise";
 
 // 시작 질문의 답을 받는다. 언어마다 한 번만 뜨고, 여기서 고른 개념은 가르치지
 // 않고 건너뛴다. 아무것도 안 고르면 그 언어를 처음 만지는 사람으로 본다.
@@ -136,6 +138,11 @@ export async function createExercise(
   if (!access.openable) return { error: "아직 열리지 않은 개념입니다." };
 
   const { insforge, userId, concept } = access;
+
+  // "문제 하나 더" 는 대화를 거치지 않고 바로 모델을 부른다. 버튼을 연달아
+  // 누르는 것을 여기서 막는다.
+  if (await overRateLimit(insforge))
+    return { error: "잠시 후 다시 시도해 주세요." };
   const language = languageLabel(concept.language_code);
   const usable = usableConceptNames(access);
 
@@ -211,4 +218,216 @@ export async function createExercise(
 
   revalidatePath("/learning");
   return { error: null };
+}
+
+// 한 번에 채점할 수 있는 코드 길이. 모델 입력 비용이 길이에 비례한다.
+const MAX_CODE = 20_000;
+
+type ExerciseRow = Pick<LearningMessage, "id" | "concept_id" | "payload">;
+
+// 연습 문제가 담긴 줄을 id 로 읽는다. 채점과 저장이 같이 쓴다.
+//
+// 문제 본문을 클라이언트에서 받지 않는 것이 요점이다. 서버 액션은 그 자체로 열린
+// 엔드포인트라, 본문을 그대로 믿으면 아무 글이나 채점기에 넣어 모델을 부리거나
+// 남의 이름으로 학습 기록을 채울 수 있다. RLS 가 본인 줄만 돌려주므로 남의
+// messageId 로는 아무것도 읽히지 않고, 문제 줄이 아니면 여기서 null 이 된다.
+async function loadExercise(
+  insforge: Awaited<ReturnType<typeof createInsforgeServerClient>>,
+  messageId: string,
+): Promise<{ row: ExerciseRow; problem: Exercise } | null> {
+  const { data } = await insforge.database
+    .from("learning_messages")
+    .select("id, concept_id, payload")
+    .eq("id", messageId)
+    .limit(1);
+
+  const row = (data as ExerciseRow[] | null)?.[0];
+  const problem = row ? readPayload(row.payload).problem : undefined;
+
+  return row && problem ? { row, problem } : null;
+}
+
+// 대화 속 연습 문제를 채점한다. 상자 안의 채점 버튼이 부른다.
+//
+// /solve 의 채점과 프롬프트를 공유하되(app/lib/grade.ts) 문제를 읽는 곳이 다르다.
+// /solve 는 problems 표를, 여기는 learning_messages 의 payload 를 읽는다.
+export async function gradeExercise(input: {
+  // 문제가 담긴 줄의 id. 채점 결과가 이 줄에 묶여 상자 안에 다시 들어간다.
+  messageId: string;
+  code: string;
+}): Promise<{ grade: Grade | null; error: string | null }> {
+  if (!GRADING.apiKey)
+    return { grade: null, error: "GRADING_API_KEY 가 설정되지 않았습니다." };
+  if (!input.code.trim())
+    return { grade: null, error: "채점할 코드가 비어 있습니다." };
+  if (input.code.length > MAX_CODE)
+    return { grade: null, error: `코드가 너무 깁니다(${MAX_CODE}자까지).` };
+
+  const insforge = await createInsforgeServerClient();
+  const { data: userData } = await insforge.auth.getCurrentUser();
+  const userId = userData?.user?.id;
+  if (!userId) return { grade: null, error: "로그인이 필요합니다." };
+
+  const found = await loadExercise(insforge, input.messageId);
+  if (!found) return { grade: null, error: "문제를 찾지 못했습니다." };
+  const { row, problem } = found;
+
+  if (await overRateLimit(insforge))
+    return { grade: null, error: "잠시 후 다시 시도해 주세요." };
+
+  // 언어는 개념에서 읽는다. 문제 payload 에는 담지 않았다 — 같은 값을 두 곳에
+  // 두면 갈라진다.
+  const { data: conceptRows } = await insforge.database
+    .from("concepts")
+    .select("language_code")
+    .eq("id", row.concept_id)
+    .limit(1);
+
+  const languageCode = (conceptRows as { language_code: string }[] | null)?.[0]
+    ?.language_code;
+  if (!languageCode) return { grade: null, error: "개념을 찾지 못했습니다." };
+
+  let grade: Grade;
+  try {
+    grade = await gradeCode({
+      language: languageLabel(languageCode),
+      title: problem.title,
+      // 입출력 조건도 넘긴다. 없으면 채점자가 출력 형식을 제멋대로 가정한다.
+      statement: [
+        problem.statement,
+        problem.input_spec ? `입력: ${problem.input_spec}` : "",
+        problem.output_spec ? `출력: ${problem.output_spec}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      code: input.code,
+    });
+  } catch (error) {
+    if (error instanceof ModelError) return { grade: null, error: error.message };
+    throw error;
+  }
+
+  // 두 줄로 쌓는다. 표가 append-only 라 문제 줄에 결과를 덧붙일 수 없다.
+  // 두 줄 모두 problemMessageId 를 들고 있어 새로고침해도 그 상자로 돌아간다.
+  // 글은 비운다 — 화면이 payload 를 보고 그리고, 대화 이력에도 섞이지 않는다.
+  // 저장 실패는 채점 결과를 막지 않는다. 이번 화면에서는 결과가 보이고,
+  // 새로고침하면 사라진다 — 다시 채점하면 된다.
+  await insforge.database.from("learning_messages").insert([
+    {
+      user_id: userId,
+      concept_id: row.concept_id,
+      role: "user",
+      content: "",
+      payload: { code: input.code, problemMessageId: row.id },
+    },
+    {
+      user_id: userId,
+      concept_id: row.concept_id,
+      role: "tutor",
+      content: "",
+      payload: { grade, problemMessageId: row.id },
+    },
+  ]);
+
+  revalidatePath("/learning");
+  return { grade, error: null };
+}
+
+// 대화 속 연습 문제를 학습 기록으로 옮겨 담는다. 상자 안의 저장 버튼이 부른다.
+//
+// 자동으로 저장하지 않는 것이 설계다 — 대화하다 만든 문제가 전부 기록에 쌓이면
+// 기록이 쓰레기통이 된다. 남길 것을 사용자가 고른다.
+//
+// 모델을 부르지 않으므로 횟수 제한을 걸지 않는다. 대신 이미 저장한 문제면 새로
+// 만들지 않고 있는 id 를 돌려준다.
+export async function saveProblem(
+  messageId: string,
+): Promise<{ problemId: string | null; error: string | null }> {
+  const insforge = await createInsforgeServerClient();
+  const { data: userData } = await insforge.auth.getCurrentUser();
+  const userId = userData?.user?.id;
+  if (!userId) return { problemId: null, error: "로그인이 필요합니다." };
+
+  const found = await loadExercise(insforge, messageId);
+  if (!found) return { problemId: null, error: "문제를 찾지 못했습니다." };
+  const { row, problem } = found;
+
+  // 이 개념의 줄을 한 번 읽어 이미 저장했는지 본다. 두 번 저장되면 학습 기록에
+  // 같은 문제가 두 개 남는다 — 화면이 버튼을 감추지만 탭이 두 개일 수 있다.
+  // payload 안을 조건으로 걸지 않고 개념 하나 분량을 읽어 화면과 같은 함수로
+  // 훑는다. 대화 한 개 분량이라 크지 않고, 묶는 규칙이 갈라지지 않는다.
+  const { data: siblingRows } = await insforge.database
+    .from("learning_messages")
+    .select("id, payload")
+    .eq("concept_id", row.concept_id);
+
+  const already = groupByProblem(
+    (siblingRows ?? []) as { id: string; payload: unknown }[],
+  ).get(row.id)?.savedProblemId;
+
+  if (already) return { problemId: already, error: null };
+
+  // 난이도와 언어는 개념에서 읽는다. 문제 payload 에는 담지 않았다.
+  const { data: conceptRows } = await insforge.database
+    .from("concepts")
+    .select("language_code, difficulty")
+    .eq("id", row.concept_id)
+    .limit(1);
+
+  const concept = (
+    conceptRows as { language_code: string; difficulty: number }[] | null
+  )?.[0];
+  if (!concept) return { problemId: null, error: "개념을 찾지 못했습니다." };
+
+  // 칸 모양을 problems 에 맞춰 만들어 뒀으므로 그대로 옮겨 담는다. source 는
+  // generated 다 — AI 가 만든 문제이고, 만든 키도 GENERATING 이다.
+  const { data: saved } = await insforge.database
+    .from("problems")
+    .insert([
+      {
+        user_id: userId,
+        language_code: concept.language_code,
+        source: "generated",
+        llm_model: GENERATING.model,
+        title: problem.title,
+        statement: problem.statement,
+        input_spec: problem.input_spec,
+        output_spec: problem.output_spec,
+        starter_code: problem.starter_code,
+        difficulty: concept.difficulty,
+      },
+    ])
+    .select("id")
+    .single();
+
+  const problemId = (saved as { id: string } | null)?.id ?? null;
+  if (!problemId)
+    return { problemId: null, error: "저장하지 못했습니다. 다시 시도해 주세요." };
+
+  // 어느 개념의 문제인지 남긴다. /record 의 개념별 묶음이 이걸 본다.
+  await insforge.database
+    .from("problem_concepts")
+    .insert([
+      { problem_id: problemId, concept_id: row.concept_id, user_id: userId },
+    ]);
+
+  // 저장했다는 표시. 표가 append-only 라 문제 줄을 고칠 수 없어 새 줄로 남긴다.
+  // 이 줄이 있으면 화면이 저장 버튼 대신 "다시 풀기" 링크를 띄운다.
+  await insforge.database.from("learning_messages").insert([
+    {
+      user_id: userId,
+      concept_id: row.concept_id,
+      role: "tutor",
+      content: "",
+      payload: { savedProblemId: problemId, problemMessageId: row.id },
+    },
+  ]);
+
+  revalidatePath("/learning");
+  // 목록을 보여주는 두 곳도 비운다. 저장하고 학습 기록으로 건너갔을 때 방금
+  // 저장한 문제가 없으면 저장이 안 된 것처럼 보인다.
+  revalidatePath("/record");
+  revalidatePath("/generate");
+
+  return { problemId, error: null };
 }

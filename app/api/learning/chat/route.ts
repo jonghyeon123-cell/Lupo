@@ -1,4 +1,4 @@
-import { loadConceptAccess } from "@/app/learning/access";
+import { loadConceptAccess, overRateLimit } from "@/app/learning/access";
 import { stripMarkers } from "@/app/learning/marker";
 import { OPENING_TURN, tutorSystemPrompt } from "@/app/learning/prompt";
 import { createInsforgeAdminClient } from "@/app/lib/insforge/admin";
@@ -21,9 +21,8 @@ const MAX_MESSAGE = 2000;
 // ponytail: 오래된 것을 그냥 버린다. 요약해서 넣으면 앞 이야기를 더 기억하지만
 // 요약을 만드는 호출이 또 필요하다. 대화가 이 한도에 닿는 일이 잦아지면 그때.
 const MAX_HISTORY = 30;
-// 1분에 보낼 수 있는 횟수. 로그인한 사용자가 이 엔드포인트를 반복 호출하면
-// 그대로 요금이 나간다. 인증만으로는 그걸 막지 못한다.
-const MAX_PER_MINUTE = 12;
+// 분당 횟수 제한은 access.ts 의 overRateLimit 이 한다 — 문제 만들기와 채점도
+// 같은 한도를 써야 해서 한 곳으로 모았다.
 
 function bad(message: string, status: number) {
   return Response.json({ error: message }, { status });
@@ -71,15 +70,7 @@ export async function POST(request: Request) {
 
   const { insforge, concept, siblings, learnedIds } = access;
 
-  // 분당 횟수 제한. learning_messages 를 그대로 세므로 따로 저장할 곳이 없다.
-  const since = new Date(Date.now() - 60_000).toISOString();
-  const { data: recent } = await insforge.database
-    .from("learning_messages")
-    .select("id")
-    .eq("role", "user")
-    .gte("created_at", since);
-
-  if ((recent ?? []).length >= MAX_PER_MINUTE)
+  if (await overRateLimit(insforge))
     return bad("잠시 후 다시 시도해 주세요.", 429);
 
   // 이 개념의 지난 대화. RLS 가 본인 행만 돌려주므로 user_id 조건을 걸지 않는다.
