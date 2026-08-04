@@ -13,6 +13,16 @@ export const metadata: Metadata = {
   title: "문제 생성 - Lupo",
 };
 
+// 문제 생성은 모델이 답을 다 쓸 때까지 기다린다. 실측으로 보통 문제가 60~90초,
+// 도전 문제가 110~190초 걸린다. 서버 액션은 그 액션을 부른 페이지의 한도를
+// 따르므로(생성은 여기서 시작해 /solve/[id] 로 넘어간다) 여기에 적는다.
+// 없으면 배포판 기본값에 걸려 잘리고, 사용자는 "서버에 닿지 못했습니다" 를 본다.
+//
+// 300 은 Vercel Pro 의 상한이다. Hobby 는 60 이 천장이라 이 값을 무시하고
+// 도전 문제는 어떤 설정으로도 안 된다 — 그때는 생성을 백그라운드로 돌리고
+// 화면이 결과를 물어보러 가는 구조로 바꿔야 한다.
+export const maxDuration = 300;
+
 export default async function GeneratePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");

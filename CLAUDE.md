@@ -31,5 +31,5 @@ Lupo 사이트는 배포를 염두에 두고 있다. 여러 사용자가 이용�
 
 GENERATING_API_KEY는 문제 생성에 쓰고 ANALYZING_API_KEY는 문제 분석에 쓴다.
 GRADING_API_KEY는 AI가 생성한 문제를 채점하는 데에 쓴다.
-GENERATING_API_KEY는 더 도전적인 문제를 생성한다.
-LEARNING_API_KEY는 /learning에서 사용할 것이다. 언어학습을 하는 데 도움이 되는 챗봇을 위한 api키인 것이다.
+GENERATING_HARD_API_KEY는 더 고난도의 문제를 생성한다.
+LEARNING_API_KEY는 /learning에서 사용할 것이다. 언어학습을 하는 데 도움이 되는 챗봇을 위한 api키다.

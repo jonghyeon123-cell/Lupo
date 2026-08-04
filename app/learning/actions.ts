@@ -292,14 +292,11 @@ export async function gradeExercise(input: {
     grade = await gradeCode({
       language: languageLabel(languageCode),
       title: problem.title,
-      // 입출력 조건도 넘긴다. 없으면 채점자가 출력 형식을 제멋대로 가정한다.
-      statement: [
-        problem.statement,
-        problem.input_spec ? `입력: ${problem.input_spec}` : "",
-        problem.output_spec ? `출력: ${problem.output_spec}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
+      // 입출력 조건을 어떻게 담을지는 gradeCode 가 정한다. 여기서 손수 이어
+      // 붙이면 /solve 와 채점 근거가 어긋난다.
+      statement: problem.statement,
+      inputSpec: problem.input_spec,
+      outputSpec: problem.output_spec,
       code: input.code,
     });
   } catch (error) {

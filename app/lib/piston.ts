@@ -9,6 +9,12 @@
 // (Piston 을 외부에 노출하면 누구나 임의 코드를 실행할 수 있다). 지금은 범위 밖.
 
 import type { LanguageCode } from "@/app/lib/insforge/types";
+import {
+  pistonFileName,
+  pistonLanguage,
+  versionLoader,
+  type Runtime,
+} from "@/app/lib/piston-runtime";
 
 // Piston 은 CORS 헤더를 주지 않아 브라우저에서 localhost:2000 을 직접 fetch 하면
 // 막힌다. next.config.ts 의 rewrite 로 같은 출처를 거친다.
@@ -16,57 +22,19 @@ const RUNTIMES_URL = "/piston/runtimes";
 // WebSocket 은 CORS 대상이 아니라 바로 붙는다.
 const WS_URL = "ws://localhost:2000/api/v2/connect";
 
-// Piston 의 런타임 이름은 Lupo 의 언어 코드와 다르다.
-//   verilog -> iverilog (컴파일은 iverilog, 실행은 vvp. Piston 이 알아서 한다)
-//   c       -> gcc 런타임이 language "c" 로 노출한다
-const pistonLanguage: Record<LanguageCode, string> = {
-  python: "python",
-  c: "c",
-  verilog: "iverilog",
-};
-
-// 에러 메시지에 이 이름이 그대로 찍히므로 언어별로 맞춰 준다.
-// gcc/iverilog 패키지는 넘긴 이름 뒤에 확장자를 덧붙여 컴파일한다. "main.c" 로
-// 보내면 main.c.c 가 되어 "main.c.c:5:5: error" 처럼 나오므로 확장자를 뗀다.
-// python 은 파일을 그대로 실행해 이름을 손대지 않으니 확장자를 붙여 둔다.
-const fileName: Record<LanguageCode, string> = {
-  python: "main.py",
-  c: "main",
-  verilog: "main",
-};
-
-type Runtime = { language: string; version: string; aliases?: string[] };
-
-// 버전은 설치된 패키지에 따라 달라지므로 하드코딩하지 않고 조회해 쓴다.
-// 컨테이너를 다시 띄워도 버전은 그대로라 한 번 읽으면 그대로 재사용한다.
-let cachedVersions: Map<string, string> | null = null;
-
-async function loadVersions(): Promise<Map<string, string>> {
-  if (cachedVersions) return cachedVersions;
-
-  let runtimes: Runtime[];
+// 조회 주소와 실패 문구만 이쪽 사정이다. 별칭 병합과 캐시 규칙은 서버 쪽과
+// 같아야 하므로 piston-runtime.ts 가 갖는다.
+const loadVersions = versionLoader(async () => {
   try {
     const response = await fetch(RUNTIMES_URL, { cache: "no-store" });
     if (!response.ok) throw new Error(String(response.status));
-    runtimes = await response.json();
+    return (await response.json()) as Runtime[];
   } catch {
     throw new Error(
       "실행 서버에 연결하지 못했습니다. npm run piston 으로 띄워 주세요.",
     );
   }
-
-  const versions = new Map<string, string>();
-  for (const runtime of runtimes) {
-    // 별칭도 같이 담는다. verilog 로 찾아도 iverilog 가 잡히게.
-    for (const key of [runtime.language, ...(runtime.aliases ?? [])])
-      if (!versions.has(key)) versions.set(key, runtime.version);
-  }
-
-  // 컨테이너만 뜨고 런타임 설치가 아직 안 된 상태를 캐시에 굳히면 안 된다.
-  if (versions.size > 0) cachedVersions = versions;
-
-  return versions;
-}
+});
 
 export type RunHandle = {
   sendStdin: (line: string) => void;
@@ -102,7 +70,7 @@ export async function runInteractive(
         type: "init",
         language,
         version,
-        files: [{ name: fileName[input.languageCode], content: input.code }],
+        files: [{ name: pistonFileName[input.languageCode], content: input.code }],
       }),
     );
   });

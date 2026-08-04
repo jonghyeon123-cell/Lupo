@@ -14,9 +14,15 @@ export type Provider = {
   model: string;
   apiKey: string;
   maxTokens: number;
-  // 값이 있으면 OpenAI 추론 모델로 본다. 그 계열은 max_tokens 를 거부하고
-  // max_completion_tokens 를 받으며, 그 한도에 추론 토큰이 함께 계산된다.
-  // 두 차이가 항상 같이 오므로 칸 하나로 가른다.
+  // 값이 있으면 max_tokens 대신 max_completion_tokens 로 한도를 보낸다.
+  // OpenAI 추론 모델이 max_tokens 를 거부하기 때문에 생긴 칸이다.
+  //
+  // "이 값이 있으면 OpenAI" 는 아니다. DeepSeek 도 reasoning_effort 와
+  // max_completion_tokens 를 둘 다 받는다(2026-08-04 확인). 다만 deepseek-v4-pro
+  // 는 이 값을 안 줘도 이미 추론하고, 올려도 값을 못 해서 지금은 안 쓴다.
+  //
+  // 어느 쪽이든 추론 토큰이 한도를 같이 먹는다. 빡빡하게 잡으면 추론에 다 쓰고
+  // 본문이 빈 채로 finish_reason 이 length 로 돌아온다.
   reasoningEffort?: "low" | "medium" | "high";
 };
 
@@ -32,6 +38,20 @@ const deepseek = {
 export const GENERATING: Provider = {
   ...deepseek,
   apiKey: process.env.GENERATING_API_KEY ?? "",
+};
+
+// 도전 문제용. 모델은 GENERATING 과 같다 — v4-pro 는 기본값에서도 이미 추론하고,
+// reasoning_effort 를 올려 봐야 값을 못 했다(max 는 두 번 중 한 번이 한도를 전부
+// 추론에 쓰고 빈 답을 냈고, 성공한 쪽도 296초에 기준선보다 쉬운 문제였다).
+// 난이도는 프롬프트가 정한다. 여기서 다른 건 키와 한도뿐이다.
+//
+// 한도가 두 배인 이유: 도전 문제 실측에서 completion 토큰이 10,179 까지 갔다.
+// 추론 토큰이 이 한도를 같이 먹으므로 8000 이면 잘리고, 잘리면 응답이 빈 채로
+// finish_reason 이 length 로 돌아온다.
+export const GENERATING_HARD: Provider = {
+  ...deepseek,
+  apiKey: process.env.GENERATING_HARD_API_KEY ?? "",
+  maxTokens: 16000,
 };
 
 export const GRADING: Provider = {
@@ -58,31 +78,92 @@ export class ModelError extends Error {}
 //   "string"        비어 있지 않은 문자열
 //   "string?"       문자열, 빈 값 허용 (출력이 없는 문제의 실행 결과 등)
 //   "string | null" 문자열 또는 null
-export type FieldType = "string" | "string?" | "string | null" | "boolean";
+type ScalarType = "string" | "string?" | "string | null" | "boolean";
+
+// { array: ... } 는 그 모양을 만족하는 객체를 담은, 비어 있지 않은 배열이다.
+// "string" 이 빈 문자열을 거르는 것과 같은 뜻으로 빈 배열도 통과시키지 않는다.
+// 예제를 하나도 못 만든 응답은 형식만 맞고 쓸 데가 없는데, 여기서 걸러야
+// askModel 의 재시도가 한 번 더 물어본다.
+// 배열 안의 배열은 받지 않는다. 필요해지면 그때 연다.
+export type FieldType = ScalarType | { array: Record<string, ScalarType> };
+
+function checkScalar(key: string, actual: unknown, type: ScalarType): string[] {
+  if (type === "boolean")
+    return typeof actual === "boolean" ? [] : [`${key}: boolean 이어야 함`];
+  if (type === "string | null")
+    return typeof actual === "string" || actual === null
+      ? []
+      : [`${key}: string 또는 null 이어야 함`];
+  if (type === "string?")
+    return typeof actual === "string" ? [] : [`${key}: string 이어야 함`];
+  return typeof actual === "string" && actual
+    ? []
+    : [`${key}: 비어 있지 않은 string 이어야 함`];
+}
 
 function checkShape(
   value: unknown,
   shape: Record<string, FieldType>,
 ): string[] {
   if (typeof value !== "object" || value === null || Array.isArray(value))
-    return ["최상위가 객체가 아님"];
+    return ["객체가 아님"];
 
   const record = value as Record<string, unknown>;
 
   return Object.entries(shape).flatMap(([key, type]) => {
     const actual = record[key];
-    if (type === "boolean")
-      return typeof actual === "boolean" ? [] : [`${key}: boolean 이어야 함`];
-    if (type === "string | null")
-      return typeof actual === "string" || actual === null
-        ? []
-        : [`${key}: string 또는 null 이어야 함`];
-    if (type === "string?")
-      return typeof actual === "string" ? [] : [`${key}: string 이어야 함`];
-    return typeof actual === "string" && actual
-      ? []
-      : [`${key}: 비어 있지 않은 string 이어야 함`];
+    if (typeof type === "string") return checkScalar(key, actual, type);
+
+    if (!Array.isArray(actual)) return [`${key}: 배열이어야 함`];
+    if (actual.length === 0) return [`${key}: 비어 있는 배열`];
+
+    // 어긋난 칸이 몇 번째인지 남긴다. 두 번째 예제만 틀린 응답을 로그에서
+    // 구분하지 못하면 재시도 안내도 뭉뚱그려진다.
+    return actual.flatMap((item, index) =>
+      checkShape(item, type.array).map(
+        (problem) => `${key}[${index}].${problem}`,
+      ),
+    );
   });
+}
+
+// 모델이 코드를 JSON 에 담을 때 이스케이프를 한 겹 더 씌워 보내는 일이 있다.
+// JSON 문법은 멀쩡한데 값이 scanf(\"%d\", &n) 이 되어, 학습자 화면에는 컴파일도
+// 안 되는 코드가 뼈대라고 뜬다. 프롬프트로 타이르는 건 미덥지 않아 받은 뒤에
+// 되돌린다.
+//
+// 따옴표만 겹치는 게 아니다. printf(\"%d\\n\") 처럼 백슬래시도 같이 겹쳐서,
+// 따옴표만 고치면 컴파일은 되는데 줄바꿈이 글자 그대로 찍히는 코드가 남는다.
+// \\ 와 \" 를 왼쪽부터 한 번에 벗기면 둘 다 제자리로 돌아간다.
+//
+// 확실할 때만 손댄다. 따옴표가 전부 이스케이프돼 있고 맨따옴표가 하나도 없으면
+// 통째로 한 겹 더 씌운 것이다. printf("say \"hi\"") 처럼 진짜로 섞여 있는
+// 코드에는 문자열을 여는 맨따옴표가 있으므로 그대로 둔다.
+function undoDoubleEscape(value: string) {
+  if (!value.includes('\\"')) return value;
+  if (value.replace(/\\"/g, "").includes('"')) return value;
+  return value.replace(/\\(["\\])/g, "$1");
+}
+
+// 값이 어디에 들어 있든(예제 배열 안까지) 같은 손질을 받게 한다.
+function repair(value: unknown): unknown {
+  if (typeof value === "string") return undoDoubleEscape(value);
+  if (Array.isArray(value)) return value.map(repair);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, repair(item)]),
+    );
+  return value;
+}
+
+// 재시도 안내에 넣을 타입 이름. 배열을 그대로 문자열에 끼우면 [object Object]
+// 가 나가서 모델에게 아무것도 알려주지 못한다.
+function describeType(type: FieldType): string {
+  return typeof type === "string"
+    ? type
+    : `{ ${Object.entries(type.array)
+        .map(([key, scalar]) => `${key}(${scalar})`)
+        .join(", ")} } 의 배열`;
 }
 
 // 모델 호출 실패를 사용자에게 보여줄 한국어로 바꾼다. JSON 경로와 스트리밍
@@ -202,7 +283,7 @@ export async function askModel(
     baseURL: provider.baseURL,
   });
   const keys = Object.entries(input.shape)
-    .map(([key, type]) => `${key}(${type})`)
+    .map(([key, type]) => `${key}(${describeType(type)})`)
     .join(", ");
 
   let lastProblems: string[] = [];
@@ -223,7 +304,7 @@ export async function askModel(
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(content);
+      parsed = repair(JSON.parse(content));
     } catch {
       lastProblems = ["JSON 파싱 실패"];
       console.error(

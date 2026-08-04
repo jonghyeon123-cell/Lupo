@@ -58,6 +58,14 @@ export interface UserConcept {
   updated_at: string;
 }
 
+// problems.examples 의 한 칸. output 은 모델이 적어 낸 값이 아니라 정답 코드를
+// 실제로 실행해 나온 결과다. explanation 은 모델이 빼먹을 수 있어 없어도 된다.
+export interface ProblemExample {
+  input: string;
+  output: string;
+  explanation: string | null;
+}
+
 export interface Problem {
   id: string;
   user_id: string;
@@ -67,9 +75,15 @@ export interface Problem {
   statement: string;
   input_spec: string | null;
   output_spec: string | null;
+  // 실행으로 확인하지 못한 문제는 NULL 이다. 있는 문제만 예제를 보여준다.
+  examples: ProblemExample[] | null;
   starter_code: string | null;
   solution_code: string | null;
+  // 1~5 척도. /learning 의 "문제 하나 더" 가 개념 난이도를 여기 넣는다.
   difficulty: number | null;
+  // 도전 문제 경로로 만들었는지. difficulty 와 다른 것을 뜻한다 — 척도 위의
+  // 한 값이 아니라 어느 경로로 만들었느냐다.
+  hard: boolean;
   llm_model: string | null;
   created_at: string;
   updated_at: string;

@@ -29,12 +29,21 @@ export function ConceptSidebar({
   total,
   language,
   selectedId,
+  name,
+  scroll = false,
 }: {
   items: SidebarItem[];
   done: number;
   total: number;
   language: LanguageCode;
   selectedId: string | null;
+  // 한 화면에 목록이 여럿일 때(학습 기록의 언어별 체크리스트) 앞에 붙일 이름.
+  // 이름이 같은 진행률·목록이 셋이면 보조기기의 표지 목록에서 구분이 안 된다.
+  // 목록이 하나뿐인 학습 화면은 넘기지 않고 예전 이름을 그대로 쓴다.
+  name?: string;
+  // 목록만 자기 안에서 스크롤한다. 학습 화면은 바깥 칸이 이미 스크롤하므로
+  // 켜지 않는다 — 겹치면 스크롤 칸이 두 겹이 된다.
+  scroll?: boolean;
 }) {
   // 개념이 없으면 그릴 것이 없다. 빈 목록에 진행률을 붙이면 max 와 now 가 모두
   // 0 인 progressbar 가 되어, 보조기기가 백분율을 계산할 수 없다. 안내 문구는
@@ -46,7 +55,7 @@ export function ConceptSidebar({
       {/* 진행률. 막대는 장식이고 숫자가 본문이라, 읽는 값은 aria 로 준다. */}
       <div
         role="progressbar"
-        aria-label="학습 진행률"
+        aria-label={name ? `${name} 학습 진행률` : "학습 진행률"}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={done}
@@ -62,8 +71,23 @@ export function ConceptSidebar({
         {done} / {total}
       </p>
 
-      {/* 커리큘럼은 순서가 뜻을 가진다. ul 이 아니라 ol 이다. */}
-      <nav aria-label="개념 목록" className="mt-6">
+      {/* 커리큘럼은 순서가 뜻을 가진다. ul 이 아니라 ol 이다.
+          스크롤 칸일 때 tabIndex 를 주는 이유: 잠긴 개념은 링크가 아니라 탭으로
+          닿지 않는다. 아래쪽이 전부 잠겨 있으면 키보드만 쓰는 사람은 내릴
+          방법이 없어진다. 칸 자체에 포커스가 가면 화살표로 내릴 수 있다.
+          이름은 aria-label 이 이미 대고 있어 따로 붙이지 않는다.
+          높이는 rem 이라 글자를 키우면 같이 늘어난다. 일곱 줄 다음 여덟 번째가
+          반쯤 걸치는 높이다 — 잘린 줄이 보이는 게 더 있다는 가장 확실한
+          신호다. 막대는 겹칠 때만 나오고 그마저 없는 환경이 있다. */}
+      <nav
+        aria-label={name ? `${name} 개념 목록` : "개념 목록"}
+        tabIndex={scroll ? 0 : undefined}
+        className={`mt-6 ${
+          scroll
+            ? "max-h-[18.5rem] overflow-y-auto pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            : ""
+        }`}
+      >
         <ol className="flex flex-col gap-1">
           {items.map(({ concept, state }) => {
             const { label, icon } = marker[state];

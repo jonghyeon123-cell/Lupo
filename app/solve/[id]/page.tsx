@@ -7,11 +7,16 @@ import {
 } from "@/app/lib/insforge/server";
 import type { LanguageCode, Problem } from "@/app/lib/insforge/types";
 import { ProblemView } from "../problem-view";
+import { hasSolved } from "../solved";
 import { SolveWorkspace } from "../solve-workspace";
 
 export const metadata: Metadata = {
   title: "문제 풀이 - Lupo",
 };
+
+// 채점도 같은 모델을 기다린다. 생성보다 짧지만 기본값에 걸릴 만큼은 된다.
+// 이유는 /generate/page.tsx 의 같은 설정 참고.
+export const maxDuration = 300;
 
 export default async function SolvePage({
   params,
@@ -28,12 +33,20 @@ export default async function SolvePage({
   // 같은 조건을 걸지만 정책 하나에만 의존하지 않는다. id 형식이 어긋나면 조회가
   // 실패하는데 그것도 없는 문제와 똑같이 취급한다.
   // single() 은 0 행에서 에러를 내므로 limit(1) 로 받아 직접 확인한다.
-  const { data } = await insforge.database
-    .from("problems")
-    .select("*")
-    .eq("id", id)
-    .eq("user_id", user.id)
-    .limit(1);
+  //
+  // 통과 이력을 같이 보낸다. 예전에 맞혀 둔 문제인지 알아야 예시 정답 단추를
+  // 그릴 수 있는데(채점 결과는 화면 상태로만 있어 새로고침하면 사라진다),
+  // 문제 조회와 서로 기다릴 이유가 없다. 문제를 열 때마다 지나는 길이라 왕복
+  // 하나가 그대로 첫 응답 시간이다. 없는 문제였다면 한 번 헛돌지만 드문 쪽이다.
+  const [{ data }, solved] = await Promise.all([
+    insforge.database
+      .from("problems")
+      .select("*")
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .limit(1),
+    hasSolved(insforge, id, user.id),
+  ]);
 
   const problem = (data as Problem[] | null)?.[0];
   if (!problem) notFound();
@@ -77,6 +90,10 @@ export default async function SolvePage({
         problemId={problem.id}
         language={problem.language_code as LanguageCode}
         starterCode={problem.starter_code ?? ""}
+        // 정답 코드 자체는 넘기지 않는다. 있는지 없는지만 알려 준다 — 없으면
+        // 버튼을 아예 그리지 않고, 있으면 눌렀을 때 서버에서 받아 온다.
+        hasSolution={Boolean(problem.solution_code)}
+        solved={solved}
       />
     </main>
   );

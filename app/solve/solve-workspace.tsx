@@ -32,7 +32,7 @@ import {
 import type { LanguageCode } from "@/app/lib/insforge/types";
 import { CodeEditor } from "./code-editor";
 import { MockTest, type MockTestHandle } from "./mock-test";
-import { gradeSolution, type GradeResult } from "./actions";
+import { gradeSolution, revealSolution, type GradeResult } from "./actions";
 
 // 브랜드 네이비. 채점 버튼은 테마와 무관하게 이 색으로 고정한다.
 const NAVY = "#222F4C";
@@ -82,6 +82,30 @@ const separatorClass =
 // 패널의 안쪽 여백보다 크면 내용 위를 덮으므로 여백을 그보다 넉넉히 둔다.
 const resizeTarget = { fine: 24, coarse: 36 };
 
+// 채점 실패와 정답 불러오기 실패가 같은 모양을 쓴다. 색으로만 알리지 않고
+// 아이콘과 role="alert" 을 함께 둔다.
+function ErrorNote({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <p
+      role="alert"
+      className={`flex items-start gap-2.5 rounded-2xl border border-line-strong px-4 py-3.5 text-sm leading-relaxed text-text-strong ${className}`}
+    >
+      <WarningCircle
+        size={18}
+        weight="regular"
+        className="mt-0.5 shrink-0 text-text-brand"
+      />
+      {children}
+    </p>
+  );
+}
+
 // 접기 단추. 아이콘만 있으니 이름을 따로 달아 준다. 24px 이상으로 집힌다.
 const toggleClass =
   "inline-flex shrink-0 items-center justify-center rounded-full p-1.5 text-text-muted transition-colors duration-200 hover:bg-surface-tint hover:text-text-brand";
@@ -114,6 +138,8 @@ export function SolveWorkspace({
   problemId,
   language,
   starterCode,
+  hasSolution,
+  solved,
 }: {
   // 서버에서 그린 문제 지문. 클라이언트 컴포넌트는 서버 컴포넌트를 직접
   // 들여올 수 없어 자리만 받는다.
@@ -121,12 +147,27 @@ export function SolveWorkspace({
   problemId: string;
   language: LanguageCode;
   starterCode: string;
+  // 이 문제에 예시 정답이 저장돼 있는지. 코드 자체는 받지 않는다.
+  hasSolution: boolean;
+  // 지난 번에 이미 맞힌 문제인지 (서버가 submissions 를 보고 알려준다).
+  solved: boolean;
 }) {
   const [answer, setAnswer] = useState(starterCode);
   const [error, setError] = useState<string | null>(null);
   const [grading, setGrading] = useState(false);
   const [grade, setGrade] = useState<GradeResult | null>(null);
   const [tab, setTab] = useState<TabId>("mock");
+
+  // 정답 코드는 눌렀을 때 서버에서 받아 온다. 한 번 받으면 들고 있다가 접었다
+  // 펴는 것만 한다.
+  const [solution, setSolution] = useState<string | null>(null);
+  const [solutionOpen, setSolutionOpen] = useState(false);
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
+
+  // 상태로 따로 두지 않고 그릴 때 계산한다. 지난 번에 맞혔거나, 방금 통과했거나.
+  // 화면의 잠금은 안내일 뿐이고 실제 확인은 revealSolution 이 서버에서 한다.
+  const unlocked = solved || grade?.passed === true;
 
   // 접힘 여부는 단추 방향과 네비게이션 모양을 함께 결정한다. 드래그로 접어도
   // 어긋나지 않게 패널이 알려주는 크기로 맞춘다.
@@ -185,6 +226,32 @@ export function SolveWorkspace({
       );
     } finally {
       setGrading(false);
+    }
+  }
+
+  async function handleReveal() {
+    // 이미 받아 뒀으면 접었다 펴기만 한다. 다시 부를 이유가 없다.
+    if (solution) {
+      setSolutionOpen((open) => !open);
+      return;
+    }
+
+    setRevealing(true);
+    setRevealError(null);
+
+    try {
+      const result = await revealSolution(problemId);
+
+      if (result.error) setRevealError(result.error);
+      else {
+        setSolution(result.code);
+        setSolutionOpen(true);
+      }
+    } catch {
+      // 채점과 같은 사정이다. 통신이 끊기면 서버 액션은 값을 주지 않고 던진다.
+      setRevealError("정답 코드를 불러오지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      setRevealing(false);
     }
   }
 
@@ -398,17 +465,7 @@ export function SolveWorkspace({
         {grading ? (
           <p className="text-sm text-text-muted">채점하고 있습니다.</p>
         ) : error ? (
-          <p
-            role="alert"
-            className="flex items-start gap-2.5 rounded-2xl border border-line-strong px-4 py-3.5 text-sm leading-relaxed text-text-strong"
-          >
-            <WarningCircle
-              size={18}
-              weight="regular"
-              className="mt-0.5 shrink-0 text-text-brand"
-            />
-            {error}
-          </p>
+          <ErrorNote>{error}</ErrorNote>
         ) : grade ? (
           <>
             <p className="flex items-center gap-2 font-semibold text-text-brand">
@@ -456,6 +513,70 @@ export function SolveWorkspace({
             판단합니다.
           </p>
         )}
+
+        {/* 예시 정답. 채점 결과와 따로 놀지 않게 같은 칸 아래에 붙이되,
+            채점을 했는지와 무관하게 자리를 지킨다 — 어제 맞혀 둔 문제를 오늘
+            열면 채점 결과는 비어 있어도 정답은 볼 수 있어야 한다.
+            정답이 저장되지 않은 문제(확인 실패, 베릴로그, 예전 문제)는 이 칸이
+            통째로 없다. */}
+        {hasSolution ? (
+          <div className="mt-6 border-t border-line pt-6">
+            {!unlocked ? (
+              <p className="max-w-[64ch] text-sm leading-relaxed text-text-muted">
+                예시 정답 코드는 문제를 맞힌 뒤에 볼 수 있습니다. 먼저 직접 풀어
+                보세요.
+              </p>
+            ) : (
+              <>
+                {/* 이 줄이 없으면 "아직 채점하지 않았습니다" 바로 아래에 정답을
+                    볼 수 있는 단추가 붙어 앞뒤가 안 맞아 보인다. 이번에 채점을
+                    안 했을 뿐 예전에 맞혀서 열린 것이라고 알려 준다. */}
+                {solved && !grade ? (
+                  <p className="mb-3 max-w-[64ch] text-sm leading-relaxed text-text-muted">
+                    이전에 맞힌 문제입니다.
+                  </p>
+                ) : null}
+
+                {/* 채점(네이비 채움)과 모의 테스트(바이올렛 테두리) 다음에 오는
+                    세 번째 단추다. 색을 하나 더 들이지 않고 테두리만 둬서 앞의
+                    둘보다 가볍게 둔다. */}
+                <button
+                  type="button"
+                  onClick={handleReveal}
+                  disabled={revealing}
+                  aria-expanded={solutionOpen}
+                  aria-controls="solve-solution"
+                  className="inline-flex items-center gap-2 rounded-full border border-line-strong px-5 py-2.5 text-sm font-medium text-text-brand transition-colors duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-accent hover:bg-surface-tint active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  {solutionOpen ? (
+                    <CaretUp size={15} weight="bold" />
+                  ) : (
+                    <CaretDown size={15} weight="bold" />
+                  )}
+                  {revealing
+                    ? "불러오는 중"
+                    : solutionOpen
+                      ? "예시 정답 코드 접기"
+                      : "예시 정답 코드 보기"}
+                </button>
+
+                {revealError ? (
+                  <ErrorNote className="mt-3">{revealError}</ErrorNote>
+                ) : null}
+
+                <div id="solve-solution" hidden={!solutionOpen}>
+                  <p className="mt-4 max-w-[64ch] text-sm leading-relaxed text-text-muted">
+                    정답은 하나가 아닙니다. 배운 개념만으로 쓴 한 가지 예시이니,
+                    맞고 틀림이 아니라 내 코드와 견주는 용도로 읽어 주세요.
+                  </p>
+                  <pre className="mt-2 whitespace-pre-wrap break-words rounded-2xl bg-surface-tint p-4 font-mono text-sm leading-relaxed text-text-strong">
+                    {solution}
+                  </pre>
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );

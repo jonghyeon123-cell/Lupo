@@ -90,28 +90,32 @@ export default async function LearningPage({
     // 좁은 화면에서는 lg: 규칙이 꺼져 페이지 전체가 스크롤되고, 사이드바는 아래의
     // details 로 접힌다.
     <main className="mx-auto flex w-full max-w-[80rem] flex-col px-5 py-8 lg:h-[100dvh] lg:max-w-none lg:overflow-hidden lg:px-10 lg:py-6">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4">
-        <Link
-          href="/dashboard"
-          className="inline-flex w-fit items-center gap-2 text-sm text-text-muted transition-colors duration-200 hover:text-text-brand"
-        >
-          <ArrowLeft size={16} weight="regular" />
-          홈으로
-        </Link>
+      {/* 홈으로 · 제목 · 언어를 한 줄에 둔다. 줄을 나누면 그만큼 대화가 아래로
+          밀리는데, 이 화면은 높이가 100dvh 로 묶여 있어 밀린 만큼 대화가 짧아진다.
+          제목 한 줄이 대화 두 줄 값이다. 좁은 화면에서는 flex-wrap 이 알아서
+          접고, 거기서는 높이가 묶여 있지 않아 손해도 없다. */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex items-center gap-4">
+          <Link
+            href="/dashboard"
+            className="inline-flex w-fit items-center gap-2 text-sm text-text-muted transition-colors duration-200 hover:text-text-brand"
+          >
+            <ArrowLeft size={16} weight="regular" />
+            홈으로
+          </Link>
+
+          <h1 className="text-2xl font-semibold text-text-brand">언어 학습</h1>
+        </div>
 
         <LanguagePicker value={language} />
       </div>
-
-      <h1 className="mt-6 shrink-0 text-2xl font-semibold text-text-brand">
-        언어 학습
-      </h1>
 
       {!onboarded.includes(language) ? (
         <div className="mt-8 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <OnboardingAsk language={language} concepts={concepts} />
         </div>
       ) : (
-        <div className="mt-6 grid gap-8 lg:min-h-0 lg:flex-1 lg:grid-cols-[15rem_1fr] lg:gap-10">
+        <div className="mt-6 grid gap-8 lg:mt-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[15rem_1fr] lg:gap-10">
           {/* 좁은 화면에서는 접어 둔다. 개념이 스무 개가 넘어 펴 두면 대화가
               화면 두 번 아래로 밀린다.
               접고 펴는 상태는 브라우저가 들고 있어 React 상태가 없다. summary 의
